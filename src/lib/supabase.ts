@@ -13,13 +13,31 @@ export const supabase: SupabaseClient | null =
       })
     : null
 
+export type RouteStatus = 'active' | 'suspended' | 'delayed'
+
+/** Fila de la vista `routes_public` (ver supabase/migrations/001_esquema_transporte.sql). */
 export interface RouteRow {
-  id: string
+  id: number
+  code: string
   state_id: string
-  transport_type: TransportType
   name: string
-  color: string | null
+  transport_type: TransportType
+  status: RouteStatus
+  frequency_minutes: number | null
+  first_departure: string | null
+  last_departure: string | null
+  livery_colors: string[]
+  signboard_text: string | null
+  vehicle_image_url: string | null
+  is_sample_data: boolean
+  operator_name: string | null
+  operator_verified: boolean | null
+  operator_priority: number
 }
+
+const COLUMNS =
+  'id,code,state_id,name,transport_type,status,frequency_minutes,first_departure,last_departure,' +
+  'livery_colors,signboard_text,vehicle_image_url,is_sample_data,operator_name,operator_verified,operator_priority'
 
 /**
  * Consulta rutas por estado y tipo. IMPORTANTE: aquí nunca se envían
@@ -27,9 +45,12 @@ export interface RouteRow {
  */
 export async function fetchRoutes(stateId: string, types: TransportType[]): Promise<RouteRow[]> {
   if (!supabase) return []
-  let q = supabase.from('routes').select('id,state_id,transport_type,name,color').eq('state_id', stateId)
+  let q = supabase.from('routes_public').select(COLUMNS).eq('state_id', stateId)
   if (types.length) q = q.in('transport_type', types)
-  const { data, error } = await q.order('name').limit(200)
+  const { data, error } = await q
+    .order('operator_priority', { ascending: false })
+    .order('name')
+    .limit(200)
   if (error) throw error
-  return data ?? []
+  return (data ?? []) as unknown as RouteRow[]
 }

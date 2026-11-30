@@ -213,12 +213,31 @@ export function SearchPanel(p: Props) {
                 const t = TRANSPORT_TYPES.find((x) => x.id === r.transport_type)
                 return (
                   <li key={r.id} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 dark:border-slate-700">
-                    <span className="h-8 w-1.5 rounded-full" style={{ background: r.color ?? '#0d9488' }} />
+                    <span
+                      className="h-10 w-1.5 shrink-0 rounded-full"
+                      style={{
+                        background:
+                          r.livery_colors.length > 1
+                            ? `linear-gradient(${r.livery_colors.join(',')})`
+                            : (r.livery_colors[0] ?? '#0d9488'),
+                      }}
+                    />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{r.name}</p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         {t?.icon} {t?.label}
+                        {r.frequency_minutes ? ` · cada ${r.frequency_minutes} min` : ''}
+                        {r.first_departure && r.last_departure
+                          ? ` · ${r.first_departure.slice(0, 5)}–${r.last_departure.slice(0, 5)}`
+                          : ''}
                       </p>
+                      {(r.status !== 'active' || r.is_sample_data) && (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">
+                          {r.status === 'suspended' ? 'Suspendida' : r.status === 'delayed' ? 'Con retrasos' : ''}
+                          {r.status !== 'active' && r.is_sample_data ? ' · ' : ''}
+                          {r.is_sample_data ? 'Datos de ejemplo, sin verificar' : ''}
+                        </p>
+                      )}
                     </div>
                   </li>
                 )

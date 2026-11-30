@@ -21,7 +21,15 @@ Configuración única en GitHub:
 
 La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia `BASE_PATH` a `/` en el workflow.
 
-> La `anon key` de Supabase termina dentro del JavaScript público; es normal, pero la seguridad depende de las políticas RLS (ver `supabase/schema.sql`).
+> La `anon key` de Supabase termina dentro del JavaScript público; es normal, pero la seguridad depende de las políticas RLS (ver `supabase/migrations/`).
+
+## Base de datos (Supabase)
+
+En el SQL Editor de Supabase ejecuta `supabase/migrations/001_esquema_transporte.sql`. Crea:
+- `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
+- Vista `routes_public` (rutas con trazado en GeoJSON) y función `find_nearest_stops(lat, lng, radio_m)`.
+- Bucket `unit-photos` (lectura pública; subir solo usuarios autenticados).
+- 3 rutas de ejemplo de Tlaxcala con `is_sample_data = true`: **horarios, tarifas, colores y coordenadas son ilustrativos** y deben verificarse en campo.
 
 ## Privacidad de ubicación (`src/hooks/useEphemeralLocation.ts`)
 
@@ -40,5 +48,5 @@ src/
   components/BottomSheet.tsx     menú deslizable para celular
   data/catalog.ts                estados, tipos de transporte, lugares
   lib/supabase.ts                cliente y consulta de rutas
-supabase/schema.sql              tabla `routes` sugerida
+supabase/migrations/001_esquema_transporte.sql  esquema PostGIS + datos de ejemplo
 ```
