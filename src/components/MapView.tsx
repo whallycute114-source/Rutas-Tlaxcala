@@ -38,6 +38,8 @@ const L = {
   planRideCasing: 'plan-ride-casing',
   planRide: 'plan-ride',
   planWalk: 'plan-walk',
+  draftLine: 'draft-line',
+  draftPoints: 'draft-points',
 }
 
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -51,6 +53,15 @@ export interface PlanDrawing {
   walks: { from: [number, number] | 'origin'; to: [number, number] }[]
   /** Letrero en la parada de bajada. */
   sign: { at: [number, number]; text: string }
+}
+
+/** Percance para mostrar en el mapa. */
+export interface AlertMarker {
+  id: number
+  routeId: number
+  at: [number, number]
+  icon: string
+  label: string
 }
 
 export interface MapHandle {
@@ -77,6 +88,9 @@ interface Props {
   onStopClick: (stopId: number) => void
   picking: boolean
   plan: PlanDrawing | null
+  /** Ruta que el usuario está dibujando (o una propuesta en vista previa). */
+  draft: [number, number][] | null
+  alerts: AlertMarker[]
 }
 
 function dot(className: string, title: string) {
@@ -87,13 +101,14 @@ function dot(className: string, title: string) {
 }
 
 export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
-  const { theme, origin, destination, locationVersion, readLocation, network, selectedRouteId, selectedStopId, picking, plan } = props
+  const { theme, origin, destination, locationVersion, readLocation, network, selectedRouteId, selectedStopId, picking, plan, draft, alerts } = props
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<MLMap | null>(null)
   const userMarker = useRef<Marker | null>(null)
   const originMarker = useRef<Marker | null>(null)
   const destMarker = useRef<Marker | null>(null)
   const signMarker = useRef<Marker | null>(null)
+  const alertMarkers = useRef<Map<number, Marker>>(new Map())
   // GeoJSON del viaje ya resuelto (puede incluir la ubicación GPS descifrada; vive solo en el mapa).
   const planFC = useRef<{ rides: GeoJSON.FeatureCollection; walks: GeoJSON.FeatureCollection }>({ rides: EMPTY_FC, walks: EMPTY_FC })
   const themeRef = useRef(theme)
@@ -127,8 +142,26 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
     }),
     [network.stops],
   )
-  const dataRef = useRef({ routesFC, stopsFC, selectedRouteId, selectedStopId })
-  dataRef.current = { routesFC, stopsFC, selectedRouteId, selectedStopId }
+  const draftFC = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: 'FeatureCollection',
+      features: !draft?.length
+        ? []
+        : [
+            ...(draft.length > 1
+              ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: draft }, properties: {} }]
+              : []),
+            ...draft.map((c, i) => ({
+              type: 'Feature' as const,
+              geometry: { type: 'Point' as const, coordinates: c },
+              properties: { end: i === 0 || i === draft.length - 1 },
+            })),
+          ],
+    }),
+    [draft],
+  )
+  const dataRef = useRef({ routesFC, stopsFC, selectedRouteId, selectedStopId, draftFC })
+  dataRef.current = { routesFC, stopsFC, selectedRouteId, selectedStopId, draftFC }
 
   useImperativeHandle(ref, () => ({
     zoomIn: () => map.current?.zoomIn(),
@@ -261,6 +294,29 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
           'symbol-sort-key': ['case', ['get', 'is_terminal'], 2, 1],
         },
       })
+    if (!m.getSource('draft')) m.addSource('draft', { type: 'geojson', data: d.draftFC })
+    if (!m.getLayer(L.draftLine))
+      m.addLayer({
+        id: L.draftLine,
+        type: 'line',
+        source: 'draft',
+        filter: ['==', ['geometry-type'], 'LineString'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#f97316', 'line-width': 4, 'line-dasharray': [2, 1] },
+      })
+    if (!m.getLayer(L.draftPoints))
+      m.addLayer({
+        id: L.draftPoints,
+        type: 'circle',
+        source: 'draft',
+        filter: ['==', ['geometry-type'], 'Point'],
+        paint: {
+          'circle-radius': ['case', ['get', 'end'], 7, 4.5],
+          'circle-color': '#ffffff',
+          'circle-stroke-color': '#f97316',
+          'circle-stroke-width': 3,
+        },
+      })
   }
 
   // Crear mapa una sola vez.
@@ -320,6 +376,38 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
   useEffect(() => {
     ;(map.current?.getSource('stops') as GeoJSONSource | undefined)?.setData(stopsFC)
   }, [stopsFC])
+
+  useEffect(() => {
+    ;(map.current?.getSource('draft') as GeoJSONSource | undefined)?.setData(draftFC)
+  }, [draftFC])
+
+  // Percances en tiempo real: un ícono por alerta sobre su ruta.
+  useEffect(() => {
+    const m = map.current
+    if (!m) return
+    const current = alertMarkers.current
+    const keep = new Set(alerts.map((a) => a.id))
+    for (const [id, mk] of current) if (!keep.has(id)) (mk.remove(), current.delete(id))
+    for (const a of alerts) {
+      const existing = current.get(a.id)
+      if (existing) {
+        existing.setLngLat(a.at)
+        continue
+      }
+      const el = document.createElement('button')
+      el.className = 'alert-pin'
+      el.type = 'button'
+      el.textContent = a.icon
+      el.title = a.label
+      el.setAttribute('aria-label', `Percance: ${a.label}`)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        cb.current.onRouteClick(a.routeId)
+      })
+      current.set(a.id, new Marker({ element: el }).setLngLat(a.at).addTo(m))
+    }
+  }, [alerts])
+  useEffect(() => () => alertMarkers.current.forEach((mk) => mk.remove()), [])
 
   // Resaltar ruta seleccionada.
   useEffect(() => {
@@ -410,8 +498,12 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
   }, [selectedStopId])
 
   useEffect(() => {
-    const canvas = map.current?.getCanvas()
-    if (canvas) canvas.style.cursor = picking ? 'crosshair' : ''
+    const m = map.current
+    if (!m) return
+    m.getCanvas().style.cursor = picking ? 'crosshair' : ''
+    // Al dibujar o elegir un punto, dos toques seguidos son dos puntos, no un acercamiento.
+    if (picking) m.doubleClickZoom.disable()
+    else m.doubleClickZoom.enable()
   }, [picking])
 
   // Marcador de "Tu ubicación": se descifra solo para colocarlo y no se guarda en React.

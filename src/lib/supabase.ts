@@ -8,8 +8,9 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const supabase: SupabaseClient | null =
   url && anonKey
     ? createClient(url, anonKey, {
-        // Sin sesión de usuario: no se guarda nada en localStorage.
-        auth: { persistSession: false, autoRefreshToken: false },
+        // La sesión (solo para aportar, votar y reportar) se guarda en el navegador.
+        // La ubicación del usuario NUNCA se guarda ni se envía.
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
       })
     : null
 

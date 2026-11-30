@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { MapView, type MapHandle, type PlanDrawing } from './components/MapView'
+import { MapView, type AlertMarker, type MapHandle, type PlanDrawing } from './components/MapView'
+import { ContributePanel } from './components/community/ContributePanel'
 import { MapControls } from './components/MapControls'
 import { PrivacyNotice } from './components/PrivacyNotice'
 import { SearchPanel } from './components/SearchPanel'
@@ -12,6 +13,9 @@ import { useEphemeralLocation } from './hooks/useEphemeralLocation'
 import { useTheme } from './hooks/useTheme'
 import { useMediaQuery } from './hooks/useMediaQuery'
 import { useTransitNetwork } from './hooks/useTransitNetwork'
+import { AuthContext, useAuth } from './hooks/useAuth'
+import { useRouteAlerts } from './hooks/useRouteAlerts'
+import { ALERT_TYPES } from './lib/community'
 import { PLANNER, alightSign, localCandidates, planTrips, type Candidate, type TripOption } from './lib/planner'
 import { nearestStopsRemote } from './lib/supabase'
 import { lineColor } from './lib/routeInfo'
@@ -21,6 +25,7 @@ type Detail =
   | { kind: 'route'; id: number; fromId?: number; toId?: number }
   | { kind: 'stop'; id: number }
   | { kind: 'trip'; index: number }
+  | { kind: 'contribute' }
   | null
 
 export default function App() {
@@ -40,6 +45,37 @@ export default function App() {
   const [detail, setDetail] = useState<Detail>(null)
   // Cambia cada vez que se abre un detalle, para desplegar el menú en celular.
   const [expandSignal, setExpandSignal] = useState(0)
+
+  // Comunidad
+  const auth = useAuth()
+  const routeIds = useMemo(() => network.routes.map((r) => r.id), [network.routes])
+  const { byRoute: alertsByRoute, refresh: refreshAlerts } = useRouteAlerts(routeIds)
+  const [drawing, setDrawing] = useState(false)
+  const [draft, setDraft] = useState<[number, number][]>([])
+  const [preview, setPreview] = useState<[number, number][] | null>(null)
+  const [stopPoint, setStopPoint] = useState<LngLat | null>(null)
+
+  const openContribute = useCallback(() => {
+    setDetail({ kind: 'contribute' })
+    setExpandSignal((n) => n + 1)
+  }, [])
+
+  // Íconos de percance: sobre el punto medio de la ruta, separados si hay varios.
+  const alertMarkers = useMemo<AlertMarker[]>(() => {
+    const out: AlertMarker[] = []
+    for (const [routeId, list] of alertsByRoute) {
+      const coords = network.routeById.get(routeId)?.path_geojson?.coordinates as [number, number][] | undefined
+      if (!coords?.length) continue
+      const [lng, lat] = coords[Math.floor((coords.length - 1) / 2)]
+      const mid: [number, number] =
+        coords.length === 2 ? [(coords[0][0] + coords[1][0]) / 2, (coords[0][1] + coords[1][1]) / 2] : [lng, lat]
+      list.forEach((a, i) => {
+        const t = ALERT_TYPES.find((x) => x.id === a.alert_type)
+        out.push({ id: a.id, routeId, at: [mid[0] + i * 0.004, mid[1]], icon: t?.icon ?? '⚠️', label: t?.label ?? 'Percance' })
+      })
+    }
+    return out
+  }, [alertsByRoute, network.routeById])
 
   const openRoute = useCallback((id: number, fromId?: number, toId?: number) => {
     setDetail({ kind: 'route', id, fromId, toId })
@@ -73,6 +109,18 @@ export default function App() {
 
   const onMapClick = useCallback(
     (p: LngLat) => {
+      // Dibujando una ruta nueva: cada toque agrega un punto.
+      if (drawing) {
+        setDraft((d) => (d.length >= 500 ? d : [...d, [p.lng, p.lat]]))
+        return
+      }
+      // Ubicación de una parada propuesta.
+      if (pickMode === 'stop') {
+        setStopPoint(p)
+        setPickMode(null)
+        setExpandSignal((n) => n + 1)
+        return
+      }
       // Con un detalle abierto, tocar una zona vacía solo lo cierra.
       if (!pickMode && detail) {
         setDetail(null)
@@ -89,7 +137,7 @@ export default function App() {
       setPickMode(null)
       setTrips(null)
     },
-    [pickMode, origin, destination, location, detail],
+    [pickMode, origin, destination, location, detail, drawing],
   )
 
   const onStateChange = useCallback((s: StateInfo) => {
@@ -166,7 +214,41 @@ export default function App() {
 
   let panel: React.ReactNode
   let sheetTitle = '¿A dónde vas?'
-  if (selectedTrip) {
+  if (detail?.kind === 'contribute') {
+    sheetTitle = 'Aportar información'
+    panel = (
+      <ContributePanel
+        stateId={state.id}
+        stateName={state.name}
+        stopById={network.stopById}
+        draft={draft}
+        drawing={drawing}
+        onStartDraw={() => {
+          setDrawing(true)
+          setPreview(null)
+        }}
+        onUndo={() => setDraft((d) => d.slice(0, -1))}
+        onClear={() => {
+          setDraft([])
+          setDrawing(false)
+        }}
+        onClose={() => {
+          setDetail(null)
+          setDrawing(false)
+          setPreview(null)
+        }}
+        onPreview={(c) => {
+          const path = (c.payload as { path?: [number, number][] }).path
+          if (path?.length) {
+            setPreview(path)
+            const xs = path.map((q) => q[0])
+            const ys = path.map((q) => q[1])
+            mapRef.current?.flyTo([(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2], 12)
+          }
+        }}
+      />
+    )
+  } else if (selectedTrip) {
     sheetTitle = 'Tu viaje'
     panel = (
       <TripDetail
@@ -186,6 +268,14 @@ export default function App() {
         initialToId={detail.toId}
         onClose={() => setDetail(null)}
         onStopClick={openStop}
+        alerts={alertsByRoute.get(route.id) ?? []}
+        onAlertsChanged={refreshAlerts}
+        stopById={network.stopById}
+        stopPoint={stopPoint}
+        onRequestStopPoint={() => {
+          setStopPoint(null)
+          setPickMode('stop')
+        }}
       />
     )
   } else if (stop) {
@@ -234,6 +324,7 @@ export default function App() {
   }
 
   return (
+    <AuthContext.Provider value={auth}>
     <div className="fixed inset-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
       <MapView
         ref={mapRef}
@@ -248,8 +339,10 @@ export default function App() {
         onMapClick={onMapClick}
         onRouteClick={(id) => openRoute(id)}
         onStopClick={openStop}
-        picking={pickMode !== null}
+        picking={pickMode !== null || drawing}
         plan={plan}
+        draft={drawing || draft.length ? draft : preview}
+        alerts={alertMarkers}
       />
 
       {/* Capa de UI sobre el mapa */}
@@ -266,7 +359,7 @@ export default function App() {
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{panel}</div>
           </aside>
         ) : (
-          <BottomSheet title={sheetTitle} collapse={pickMode !== null} expandSignal={expandSignal} hideTitle={!!detail}>
+          <BottomSheet title={sheetTitle} collapse={pickMode !== null || drawing} expandSignal={expandSignal} hideTitle={!!detail}>
             {panel}
           </BottomSheet>
         )}
@@ -289,10 +382,45 @@ export default function App() {
           <PrivacyNotice active={location.hasLocation} />
         </div>
 
+        {drawing && (
+          <div className={`absolute left-1/2 z-10 -translate-x-1/2 ${isDesktop ? 'top-4 ml-[198px]' : 'top-16'}`}>
+            <div className="pointer-events-auto flex items-center gap-3 whitespace-nowrap rounded-full bg-orange-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
+              <span>Toca el mapa para trazar · {draft.length} puntos</span>
+              <button className="underline disabled:opacity-50" disabled={!draft.length} onClick={() => setDraft((d) => d.slice(0, -1))}>
+                Deshacer
+              </button>
+              <button
+                className="rounded-full bg-white px-2.5 py-0.5 font-semibold text-orange-700"
+                onClick={() => {
+                  setDrawing(false)
+                  setExpandSignal((n) => n + 1)
+                }}
+              >
+                Listo
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!detail && configured && (
+          <button
+            onClick={openContribute}
+            className={`pointer-events-auto absolute z-10 rounded-full bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg hover:bg-teal-700 ${
+              isDesktop ? 'right-4 bottom-4' : 'right-4'
+            }`}
+            style={isDesktop ? undefined : { bottom: 'calc(160px + env(safe-area-inset-bottom))' }}
+          >
+            + Aportar información
+          </button>
+        )}
+
         {pickMode && (
           <div className={`absolute left-1/2 z-10 -translate-x-1/2 ${isDesktop ? 'top-4 ml-[198px]' : 'top-16'}`}>
             <div className="pointer-events-auto rounded-full bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-slate-900">
-              Toca el mapa para fijar el {pickMode === 'origin' ? 'origen' : 'destino'} ·{' '}
+              {pickMode === 'stop'
+                ? 'Toca el mapa donde está la parada'
+                : `Toca el mapa para fijar el ${pickMode === 'origin' ? 'origen' : 'destino'}`}{' '}
+              ·{' '}
               <button className="underline" onClick={() => setPickMode(null)}>
                 Cancelar
               </button>
@@ -301,5 +429,6 @@ export default function App() {
         )}
       </div>
     </div>
+    </AuthContext.Provider>
   )
 }

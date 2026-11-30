@@ -3,6 +3,12 @@ import { TRANSPORT_TYPES } from '../data/catalog'
 import { fetchFares, type FareRow, type RouteRow, type StopRow } from '../lib/supabase'
 import { SERVICE_LABEL, STATUS_LABEL, hhmm, lastArrival, lineColor, serviceNow } from '../lib/routeInfo'
 import { VehicleIllustration } from './VehicleIllustration'
+import { photoUrl, type RouteAlert } from '../lib/community'
+import type { LngLat } from '../types'
+import { VoteBar, useInfoVotes } from './community/VoteBar'
+import { RouteContribute } from './community/RouteContribute'
+import { ContributionList } from './community/ContributionList'
+import { AlertsSection } from './community/AlertsSection'
 
 interface Props {
   route: RouteRow
@@ -12,6 +18,11 @@ interface Props {
   /** Paradas sugeridas para la calculadora (desde la búsqueda). */
   initialFromId?: number
   initialToId?: number
+  alerts: RouteAlert[]
+  onAlertsChanged?: () => void
+  stopById: Map<number, StopRow>
+  onRequestStopPoint: () => void
+  stopPoint: LngLat | null
 }
 
 const statusTone: Record<RouteRow['status'], string> = {
@@ -23,7 +34,7 @@ const statusTone: Record<RouteRow['status'], string> = {
 const select =
   'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 md:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
 
-export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, initialToId }: Props) {
+export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, initialToId, alerts, onAlertsChanged, stopById, onRequestStopPoint, stopPoint }: Props) {
   const type = TRANSPORT_TYPES.find((t) => t.id === route.transport_type)
   const [photoFailed, setPhotoFailed] = useState(false)
   const [fares, setFares] = useState<FareRow[] | null>(null)
@@ -54,7 +65,19 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
   const now = serviceNow(route)
   const arrival = lastArrival(route)
   const color = lineColor(route.livery_colors)
-  const showPhoto = route.vehicle_image_url && !photoFailed
+  const photoSrc = photoUrl(route.vehicle_image_url)
+  const showPhoto = !!photoSrc && !photoFailed
+  const fareKey = `${route.id}:${fromId}:${toId}`
+  const votes = useInfoVotes([
+    { type: 'route', key: String(route.id) },
+    { type: 'schedule', key: String(route.id) },
+    { type: 'photo', key: String(route.id) },
+    { type: 'fare', key: fareKey },
+  ])
+  // Abre un formulario de corrección tras "Reportar error".
+  const [openForm, setOpenForm] = useState<{ form: 'schedule' | 'fare' | 'photo' | null; n: number }>({ form: null, n: 0 })
+  const correct = (form: 'schedule' | 'fare' | 'photo') => setOpenForm((o) => ({ form, n: o.n + 1 }))
+  const [reload, setReload] = useState(0)
 
   return (
     <article className="flex flex-col gap-4" aria-label={`Ruta ${route.name}`}>
@@ -93,11 +116,13 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
         </p>
       )}
 
+      <VoteBar label="¿Esta ruta existe y pasa por aquí?" tally={votes.get('route', String(route.id))} onVote={(v) => votes.vote('route', String(route.id), v)} />
+
       {/* Unidad */}
       <figure className="overflow-hidden rounded-2xl bg-gradient-to-b from-sky-50 to-slate-100 dark:from-slate-800 dark:to-slate-900">
         {showPhoto ? (
           <img
-            src={route.vehicle_image_url!}
+            src={photoSrc!}
             alt={`Foto de la unidad de la ruta ${route.name}`}
             className="aspect-[4/3] w-full object-cover"
             loading="lazy"
@@ -116,6 +141,13 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
           {showPhoto ? 'Foto de la unidad' : 'Ilustración con la cromática de la unidad (aún sin foto aprobada)'}
         </figcaption>
       </figure>
+      {showPhoto ? (
+        <VoteBar label="¿Es la foto correcta?" tally={votes.get('photo', String(route.id))} onVote={(v) => votes.vote('photo', String(route.id), v)} onReportError={() => correct('photo')} />
+      ) : (
+        <button onClick={() => correct('photo')} className="-mt-2 self-start text-xs font-medium text-teal-700 hover:underline dark:text-teal-400">
+          📷 Subir foto real de esta unidad
+        </button>
+      )}
 
       {/* Estado */}
       <div className="flex flex-wrap gap-2">
@@ -124,6 +156,9 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
           {SERVICE_LABEL[now]}
         </span>
       </div>
+
+      {/* Percances en tiempo real */}
+      <AlertsSection routeId={route.id} alerts={alerts} onChanged={onAlertsChanged} />
 
       {/* Horarios */}
       <dl className="grid grid-cols-3 gap-2 text-center">
@@ -144,6 +179,7 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
           : 'Duración del recorrido no registrada.'}{' '}
         Horario de referencia; puede variar.
       </p>
+      <VoteBar label="¿Horario correcto?" tally={votes.get('schedule', String(route.id))} onVote={(v) => votes.vote('schedule', String(route.id), v)} onReportError={() => correct('schedule')} />
 
       {/* Calculadora de pasaje */}
       <section className="rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
@@ -184,6 +220,11 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
                         : 'Tarifa no registrada'}
               </span>
             </div>
+            {price != null && fromId !== toId && (
+              <div className="mt-2">
+                <VoteBar label="¿Tarifa correcta?" tally={votes.get('fare', fareKey)} onVote={(v) => votes.vote('fare', fareKey, v)} onReportError={() => correct('fare')} />
+              </div>
+            )}
           </>
         )}
       </section>
@@ -207,6 +248,17 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
           ))}
         </ol>
       </section>
+
+      <ContributionList routeId={route.id} stopById={stopById} reloadKey={reload} />
+      <RouteContribute
+        key={route.id}
+        route={route}
+        stops={stops}
+        openForm={openForm}
+        onRequestStopPoint={onRequestStopPoint}
+        stopPoint={stopPoint}
+        onSubmitted={() => setReload((n) => n + 1)}
+      />
     </article>
   )
 }

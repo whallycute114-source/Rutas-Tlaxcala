@@ -46,3 +46,19 @@ body {
 }
 .dark .plan-sign { background: #14b8a6; color: #0f172a; }
 .dark .plan-sign::after { border-top-color: #14b8a6; }
+
+/* Percances en el mapa */
+.alert-pin {
+  display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 9999px;
+  background: #fff1f2; border: 2px solid #e11d48;
+  font-size: 17px; line-height: 1; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(225, 29, 72, .35);
+  animation: alert-pulse 2s ease-out infinite;
+}
+@keyframes alert-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(225, 29, 72, .45); }
+  70% { box-shadow: 0 0 0 12px rgba(225, 29, 72, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(225, 29, 72, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .alert-pin { animation: none; } }
