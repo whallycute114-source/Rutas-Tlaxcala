@@ -1,0 +1,38 @@
+{
+  "name": "rutas-mx",
+  "version": "0.1.0",
+  "description": "PWA para consultar rutas de transporte público en México, iniciando en Tlaxcala.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/whallycute114-source/Rutas-Tlaxcala.git"
+  },
+  "bugs": {
+    "url": "https://github.com/whallycute114-source/Rutas-Tlaxcala/issues"
+  },
+  "homepage": "https://github.com/whallycute114-source/Rutas-Tlaxcala#readme",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "maplibre-gl": "^6.20.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "private": true,
+  "type": "module"
+}
