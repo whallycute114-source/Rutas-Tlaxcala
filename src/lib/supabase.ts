@@ -15,7 +15,7 @@ export const supabase: SupabaseClient | null =
 
 export type RouteStatus = 'active' | 'suspended' | 'delayed'
 
-/** Fila de la vista `routes_public` (ver supabase/migrations/001_esquema_transporte.sql). */
+/** Fila de la vista `routes_public` (migraciones 001 y 002). */
 export interface RouteRow {
   id: number
   code: string
@@ -26,31 +26,98 @@ export interface RouteRow {
   frequency_minutes: number | null
   first_departure: string | null
   last_departure: string | null
+  trip_duration_minutes: number | null
   livery_colors: string[]
   signboard_text: string | null
+  /** Solo llega si la foto está aprobada. */
   vehicle_image_url: string | null
   is_sample_data: boolean
+  path_geojson: GeoJSON.LineString | null
   operator_name: string | null
   operator_verified: boolean | null
+  operator_slogan: string | null
   operator_priority: number
 }
 
-const COLUMNS =
+/** Fila de la vista `stops_public`. */
+export interface StopRow {
+  id: number
+  code: string
+  name: string
+  is_terminal: boolean
+  reference: string | null
+  lat: number
+  lng: number
+  state_id: string | null
+  municipality: string | null
+}
+
+export interface RouteStopRow {
+  route_id: number
+  stop_sequence: number
+  stop_id: number
+}
+
+export interface FareRow {
+  from_stop_id: number
+  to_stop_id: number
+  price_mxn: number
+}
+
+export interface Network {
+  routes: RouteRow[]
+  stops: StopRow[]
+  routeStops: RouteStopRow[]
+}
+
+const ROUTE_COLUMNS =
   'id,code,state_id,name,transport_type,status,frequency_minutes,first_departure,last_departure,' +
-  'livery_colors,signboard_text,vehicle_image_url,is_sample_data,operator_name,operator_verified,operator_priority'
+  'trip_duration_minutes,livery_colors,signboard_text,vehicle_image_url,is_sample_data,path_geojson,' +
+  'operator_name,operator_verified,operator_slogan,operator_priority'
 
 /**
- * Consulta rutas por estado y tipo. IMPORTANTE: aquí nunca se envían
- * coordenadas del usuario; el filtrado por cercanía se hace en el cliente.
+ * Descarga la red de un estado (rutas, paradas y orden de paradas).
+ * IMPORTANTE: nunca se envían coordenadas del usuario; la búsqueda por
+ * cercanía se calcula en el navegador.
  */
-export async function fetchRoutes(stateId: string, types: TransportType[]): Promise<RouteRow[]> {
+export async function fetchNetwork(stateId: string): Promise<Network> {
+  if (!supabase) return { routes: [], stops: [], routeStops: [] }
+
+  const [routesRes, stopsRes] = await Promise.all([
+    supabase
+      .from('routes_public')
+      .select(ROUTE_COLUMNS)
+      .eq('state_id', stateId)
+      .order('operator_priority', { ascending: false })
+      .order('name')
+      .limit(1000),
+    supabase.from('stops_public').select('id,code,name,is_terminal,reference,lat,lng,state_id,municipality').eq('state_id', stateId).limit(5000),
+  ])
+  if (routesRes.error) throw routesRes.error
+  if (stopsRes.error) throw stopsRes.error
+
+  const routes = (routesRes.data ?? []) as unknown as RouteRow[]
+  let routeStops: RouteStopRow[] = []
+  if (routes.length) {
+    const rs = await supabase
+      .from('route_stops')
+      .select('route_id,stop_sequence,stop_id')
+      .in('route_id', routes.map((r) => r.id))
+      .order('route_id')
+      .order('stop_sequence')
+      .limit(10000)
+    if (rs.error) throw rs.error
+    routeStops = rs.data ?? []
+  }
+  return { routes, stops: (stopsRes.data ?? []) as StopRow[], routeStops }
+}
+
+export async function fetchFares(routeId: number): Promise<FareRow[]> {
   if (!supabase) return []
-  let q = supabase.from('routes_public').select(COLUMNS).eq('state_id', stateId)
-  if (types.length) q = q.in('transport_type', types)
-  const { data, error } = await q
-    .order('operator_priority', { ascending: false })
-    .order('name')
-    .limit(200)
+  const { data, error } = await supabase
+    .from('fare_segments')
+    .select('from_stop_id,to_stop_id,price_mxn')
+    .eq('route_id', routeId)
   if (error) throw error
-  return (data ?? []) as unknown as RouteRow[]
+  return (data ?? []).map((f) => ({ ...f, price_mxn: Number(f.price_mxn) }))
 }

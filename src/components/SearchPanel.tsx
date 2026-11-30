@@ -1,7 +1,9 @@
 import { useId, useMemo, useState } from 'react'
 import { PLACES, STATES, TRANSPORT_TYPES, type StateInfo, type TransportType } from '../data/catalog'
 import type { LocationStatus } from '../hooks/useEphemeralLocation'
-import type { RouteRow } from '../lib/supabase'
+import type { RouteMatch } from '../lib/search'
+import { formatDistance } from '../lib/geo'
+import { lineColor } from '../lib/routeInfo'
 import type { Destination, Origin, PickMode } from '../types'
 
 interface Props {
@@ -20,9 +22,11 @@ interface Props {
   onToggleType: (t: TransportType) => void
   onSearch: () => void
   searching: boolean
-  results: RouteRow[] | null
-  searchError: string | null
+  matches: RouteMatch[] | null
+  onSelectMatch: (m: RouteMatch) => void
   backendReady: boolean
+  networkLoading: boolean
+  networkError: string | null
 }
 
 const field =
@@ -195,50 +199,52 @@ export function SearchPanel(p: Props) {
         {p.searching ? 'Buscando…' : 'Buscar rutas'}
       </button>
 
+      {/* Estado de la red */}
+      {p.networkError && <p className="text-sm text-rose-600 dark:text-rose-400">{p.networkError}</p>}
+      {p.networkLoading && <p className="text-xs text-slate-500 dark:text-slate-400">Cargando rutas…</p>}
+
       {/* Resultados */}
-      {p.searchError && <p className="text-sm text-rose-600 dark:text-rose-400">{p.searchError}</p>}
-      {p.results && (
+      {p.matches && (
         <div>
-          {p.results.length === 0 ? (
+          {p.matches.length === 0 ? (
             <p className="rounded-xl bg-slate-100 px-3 py-3 text-sm text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {!p.state.available
                 ? `Aún no hay rutas para ${p.state.name}. ¡Pronto!`
-                : p.backendReady
-                  ? 'No encontramos rutas con esos filtros.'
-                  : 'La base de datos de rutas aún no está conectada.'}
+                : !p.backendReady
+                  ? 'La base de datos de rutas aún no está conectada.'
+                  : 'No encontramos una ruta directa con paradas a menos de 1.5 km de tu origen y destino. Toca las líneas del mapa para explorar las rutas.'}
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
-              {p.results.map((r) => {
+              {p.matches.map((m) => {
+                const r = m.route
                 const t = TRANSPORT_TYPES.find((x) => x.id === r.transport_type)
                 return (
-                  <li key={r.id} className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 dark:border-slate-700">
-                    <span
-                      className="h-10 w-1.5 shrink-0 rounded-full"
-                      style={{
-                        background:
-                          r.livery_colors.length > 1
-                            ? `linear-gradient(${r.livery_colors.join(',')})`
-                            : (r.livery_colors[0] ?? '#0d9488'),
-                      }}
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">{r.name}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {t?.icon} {t?.label}
-                        {r.frequency_minutes ? ` · cada ${r.frequency_minutes} min` : ''}
-                        {r.first_departure && r.last_departure
-                          ? ` · ${r.first_departure.slice(0, 5)}–${r.last_departure.slice(0, 5)}`
-                          : ''}
-                      </p>
-                      {(r.status !== 'active' || r.is_sample_data) && (
-                        <p className="text-xs text-amber-700 dark:text-amber-400">
-                          {r.status === 'suspended' ? 'Suspendida' : r.status === 'delayed' ? 'Con retrasos' : ''}
-                          {r.status !== 'active' && r.is_sample_data ? ' · ' : ''}
-                          {r.is_sample_data ? 'Datos de ejemplo, sin verificar' : ''}
-                        </p>
-                      )}
-                    </div>
+                  <li key={r.id}>
+                    <button
+                      onClick={() => p.onSelectMatch(m)}
+                      className="flex w-full items-stretch gap-3 rounded-xl border border-slate-200 px-3 py-2.5 text-left transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                    >
+                      <span className="w-1.5 shrink-0 rounded-full" style={{ background: lineColor(r.livery_colors) }} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{r.name}</span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">
+                          {t?.icon} {t?.label}
+                          {r.frequency_minutes ? ` · cada ${r.frequency_minutes} min` : ''}
+                        </span>
+                        <span className="mt-1 block text-xs text-slate-700 dark:text-slate-300">
+                          Sube en <strong>{m.board.name}</strong> ({formatDistance(m.walkToBoard)} caminando) · baja en{' '}
+                          <strong>{m.alight.name}</strong> ({formatDistance(m.walkFromAlight)} al destino)
+                        </span>
+                        {(r.status !== 'active' || r.is_sample_data) && (
+                          <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                            {r.status === 'delayed' ? 'Con retrasos' : ''}
+                            {r.status !== 'active' && r.is_sample_data ? ' · ' : ''}
+                            {r.is_sample_data ? 'Datos de ejemplo, sin verificar' : ''}
+                          </span>
+                        )}
+                      </span>
+                    </button>
                   </li>
                 )
               })}

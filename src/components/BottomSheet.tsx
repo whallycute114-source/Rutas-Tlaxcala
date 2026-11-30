@@ -9,10 +9,14 @@ interface Props {
   title: string
   /** Fuerza a minimizar (p. ej. mientras se toca el mapa para elegir un punto). */
   collapse?: boolean
+  /** Al cambiar, despliega el menú a media pantalla (p. ej. al abrir una tarjeta). */
+  expandSignal?: number
+  /** Oculta el título cuando el contenido ya trae su propio encabezado. */
+  hideTitle?: boolean
 }
 
 /** Menú deslizable inferior para celular, con 3 posiciones y arrastre táctil. */
-export function BottomSheet({ children, title, collapse }: Props) {
+export function BottomSheet({ children, title, collapse, expandSignal, hideTitle }: Props) {
   const [snap, setSnap] = useState<Snap>('peek')
   const [vh, setVh] = useState(() => window.innerHeight)
   const [drag, setDrag] = useState<number | null>(null)
@@ -27,6 +31,10 @@ export function BottomSheet({ children, title, collapse }: Props) {
   useEffect(() => {
     if (collapse) setSnap('peek')
   }, [collapse])
+
+  useEffect(() => {
+    if (expandSignal) setSnap((s) => (s === 'peek' ? 'half' : s))
+  }, [expandSignal])
 
   const height = drag ?? heightFor(snap, vh)
 
@@ -76,7 +84,11 @@ export function BottomSheet({ children, title, collapse }: Props) {
         }}
       >
         <span className="h-1.5 w-10 rounded-full bg-slate-300 dark:bg-slate-600" />
-        <h2 className="self-start text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+        {hideTitle ? (
+          <span className="sr-only">{title}</span>
+        ) : (
+          <h2 className="self-start text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+        )}
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6"
