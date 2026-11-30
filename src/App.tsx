@@ -4,12 +4,20 @@ import { MapControls } from './components/MapControls'
 import { PrivacyNotice } from './components/PrivacyNotice'
 import { SearchPanel } from './components/SearchPanel'
 import { BottomSheet } from './components/BottomSheet'
+import { RouteCard } from './components/RouteCard'
+import { StopDetails } from './components/StopDetails'
 import { DEFAULT_STATE, type StateInfo, type TransportType } from './data/catalog'
 import { useEphemeralLocation } from './hooks/useEphemeralLocation'
 import { useTheme } from './hooks/useTheme'
 import { useMediaQuery } from './hooks/useMediaQuery'
-import { fetchRoutes, supabase, type RouteRow } from './lib/supabase'
+import { useTransitNetwork } from './hooks/useTransitNetwork'
+import { findDirectRoutes, type RouteMatch } from './lib/search'
 import type { Destination, LngLat, Origin, PickMode } from './types'
+
+type Detail =
+  | { kind: 'route'; id: number; fromId?: number; toId?: number }
+  | { kind: 'stop'; id: number }
+  | null
 
 export default function App() {
   const { theme, toggle } = useTheme()
@@ -18,13 +26,32 @@ export default function App() {
   const mapRef = useRef<MapHandle>(null)
 
   const [state, setState] = useState<StateInfo>(DEFAULT_STATE)
+  const { network, loading: networkLoading, error: networkError, configured } = useTransitNetwork(state.id, state.available)
   const [origin, setOrigin] = useState<Origin>(null)
   const [destination, setDestination] = useState<Destination>(null)
   const [pickMode, setPickMode] = useState<PickMode>(null)
   const [types, setTypes] = useState<TransportType[]>([])
-  const [results, setResults] = useState<RouteRow[] | null>(null)
+  const [matches, setMatches] = useState<RouteMatch[] | null>(null)
   const [searching, setSearching] = useState(false)
-  const [searchError, setSearchError] = useState<string | null>(null)
+  const [detail, setDetail] = useState<Detail>(null)
+  // Cambia cada vez que se abre un detalle, para desplegar el menú en celular.
+  const [expandSignal, setExpandSignal] = useState(0)
+
+  const openRoute = useCallback((id: number, fromId?: number, toId?: number) => {
+    setDetail({ kind: 'route', id, fromId, toId })
+    setExpandSignal((n) => n + 1)
+    mapRef.current?.fitRoute(id)
+  }, [])
+
+  const openStop = useCallback(
+    (id: number) => {
+      setDetail({ kind: 'stop', id })
+      setExpandSignal((n) => n + 1)
+      const s = network.stopById.get(id)
+      if (s) mapRef.current?.flyTo([s.lng, s.lat], 14)
+    },
+    [network],
+  )
 
   const useMyLocation = useCallback(async () => {
     const ok = await location.request()
@@ -37,11 +64,16 @@ export default function App() {
   const clearOrigin = useCallback(() => {
     if (origin?.kind === 'gps') location.clear()
     setOrigin(null)
-    setResults(null)
+    setMatches(null)
   }, [origin, location])
 
   const onMapClick = useCallback(
     (p: LngLat) => {
+      // Con un detalle abierto, tocar una zona vacía solo lo cierra.
+      if (!pickMode && detail) {
+        setDetail(null)
+        return
+      }
       const label = `Punto en el mapa (${p.lat.toFixed(4)}, ${p.lng.toFixed(4)})`
       const target: PickMode = pickMode ?? (!origin ? 'origin' : !destination ? 'destination' : null)
       if (target === 'origin') {
@@ -51,60 +83,92 @@ export default function App() {
         setDestination({ label, ...p })
       }
       setPickMode(null)
-      setResults(null)
+      setMatches(null)
     },
-    [pickMode, origin, destination, location],
+    [pickMode, origin, destination, location, detail],
   )
 
   const onStateChange = useCallback((s: StateInfo) => {
     setState(s)
     setDestination(null)
-    setResults(null)
+    setMatches(null)
+    setDetail(null)
     mapRef.current?.flyTo(s.center, s.zoom)
   }, [])
 
   const onSearch = useCallback(async () => {
+    if (!origin || !destination) return
     setSearching(true)
-    setSearchError(null)
     try {
-      // Solo se envían estado y tipos; jamás coordenadas del usuario.
-      setResults(state.available ? await fetchRoutes(state.id, types) : [])
-    } catch {
-      setSearchError('No se pudieron consultar las rutas. Intenta de nuevo.')
+      // La ubicación GPS se descifra solo para este cálculo local y se descarta.
+      const from = origin.kind === 'gps' ? await location.read() : origin
+      setMatches(from ? findDirectRoutes(network, from, destination, types) : [])
     } finally {
       setSearching(false)
     }
-  }, [state, types])
+  }, [origin, destination, location, network, types])
 
-  const panel = (
-    <SearchPanel
-      state={state}
-      onStateChange={onStateChange}
-      origin={origin}
-      onUseMyLocation={useMyLocation}
-      onClearOrigin={clearOrigin}
-      locationStatus={location.status}
-      locationError={location.error}
-      destination={destination}
-      onDestinationChange={(d) => {
-        setDestination(d)
-        setResults(null)
-        if (d) mapRef.current?.flyTo([d.lng, d.lat], 13)
-      }}
-      pickMode={pickMode}
-      onPickMode={setPickMode}
-      types={types}
-      onToggleType={(t) => {
-        setTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))
-        setResults(null)
-      }}
-      onSearch={onSearch}
-      searching={searching}
-      results={results}
-      searchError={searchError}
-      backendReady={!!supabase}
-    />
-  )
+  const route = detail?.kind === 'route' ? network.routeById.get(detail.id) : undefined
+  const stop = detail?.kind === 'stop' ? network.stopById.get(detail.id) : undefined
+
+  let panel: React.ReactNode
+  let sheetTitle = '¿A dónde vas?'
+  if (route && detail?.kind === 'route') {
+    sheetTitle = route.name
+    panel = (
+      <RouteCard
+        route={route}
+        stops={network.stopsOfRoute.get(route.id) ?? []}
+        initialFromId={detail.fromId}
+        initialToId={detail.toId}
+        onClose={() => setDetail(null)}
+        onStopClick={openStop}
+      />
+    )
+  } else if (stop) {
+    sheetTitle = stop.name
+    panel = (
+      <StopDetails
+        stop={stop}
+        routes={network.routesAtStop.get(stop.id) ?? []}
+        stopsOfRoute={network.stopsOfRoute}
+        onClose={() => setDetail(null)}
+        onRouteClick={(id) => openRoute(id)}
+      />
+    )
+  } else {
+    panel = (
+      <SearchPanel
+        state={state}
+        onStateChange={onStateChange}
+        origin={origin}
+        onUseMyLocation={useMyLocation}
+        onClearOrigin={clearOrigin}
+        locationStatus={location.status}
+        locationError={location.error}
+        destination={destination}
+        onDestinationChange={(d) => {
+          setDestination(d)
+          setMatches(null)
+          if (d) mapRef.current?.flyTo([d.lng, d.lat], 13)
+        }}
+        pickMode={pickMode}
+        onPickMode={setPickMode}
+        types={types}
+        onToggleType={(t) => {
+          setTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))
+          setMatches(null)
+        }}
+        onSearch={onSearch}
+        searching={searching}
+        matches={matches}
+        onSelectMatch={(m) => openRoute(m.route.id, m.board.id, m.alight.id)}
+        backendReady={configured}
+        networkLoading={networkLoading}
+        networkError={networkError}
+      />
+    )
+  }
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-slate-100 dark:bg-slate-950">
@@ -115,7 +179,12 @@ export default function App() {
         destination={destination}
         locationVersion={location.version}
         readLocation={location.read}
+        network={network}
+        selectedRouteId={detail?.kind === 'route' ? detail.id : null}
+        selectedStopId={detail?.kind === 'stop' ? detail.id : null}
         onMapClick={onMapClick}
+        onRouteClick={(id) => openRoute(id)}
+        onStopClick={openStop}
         picking={pickMode !== null}
       />
 
@@ -133,15 +202,12 @@ export default function App() {
             <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{panel}</div>
           </aside>
         ) : (
-          <BottomSheet title="¿A dónde vas?" collapse={pickMode !== null}>
+          <BottomSheet title={sheetTitle} collapse={pickMode !== null} expandSignal={expandSignal} hideTitle={!!detail}>
             {panel}
           </BottomSheet>
         )}
 
-        <div
-          className="absolute top-4 right-4 z-10"
-          style={{ top: 'max(1rem, env(safe-area-inset-top))' }}
-        >
+        <div className="absolute top-4 right-4 z-10" style={{ top: 'max(1rem, env(safe-area-inset-top))' }}>
           <MapControls
             theme={theme}
             onToggleTheme={toggle}

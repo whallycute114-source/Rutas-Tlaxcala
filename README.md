@@ -25,9 +25,10 @@ La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia
 
 ## Base de datos (Supabase)
 
-En el SQL Editor de Supabase ejecuta `supabase/migrations/001_esquema_transporte.sql`. Crea:
+En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql` y `002_vistas_app.sql`. Crean:
 - `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
-- Vista `routes_public` (rutas con trazado en GeoJSON) y función `find_nearest_stops(lat, lng, radio_m)`.
+- Vistas `routes_public` (trazado en GeoJSON; la foto solo si `vehicle_image_approved`) y `stops_public` (lat/lng), y función `find_nearest_stops(lat, lng, radio_m)`.
+- `routes.trip_duration_minutes` para estimar la hora de llegada.
 - Bucket `unit-photos` (lectura pública; subir solo usuarios autenticados).
 - 3 rutas de ejemplo de Tlaxcala con `is_sample_data = true`: **horarios, tarifas, colores y coordenadas son ilustrativos** y deben verificarse en campo.
 
