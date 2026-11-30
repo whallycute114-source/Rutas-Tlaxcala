@@ -27,3 +27,22 @@ body {
 .dark .maplibregl-ctrl-attrib { background: rgba(15, 23, 42, .8); color: #cbd5e1; }
 .dark .maplibregl-ctrl-attrib a { color: #cbd5e1; }
 .dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+/* Letrero del viaje en el mapa */
+.plan-sign {
+  max-width: 220px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #0f172a;
+  color: #fff;
+  font: 600 12px/1.35 ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0,0,0,.25);
+  pointer-events: none;
+}
+.plan-sign::after {
+  content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%);
+  border: 6px solid transparent; border-bottom: 0; border-top-color: #0f172a;
+}
+.dark .plan-sign { background: #14b8a6; color: #0f172a; }
+.dark .plan-sign::after { border-top-color: #14b8a6; }

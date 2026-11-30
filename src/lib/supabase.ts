@@ -64,10 +64,15 @@ export interface FareRow {
   price_mxn: number
 }
 
+export interface FareSegmentRow extends FareRow {
+  route_id: number
+}
+
 export interface Network {
   routes: RouteRow[]
   stops: StopRow[]
   routeStops: RouteStopRow[]
+  fares: FareSegmentRow[]
 }
 
 const ROUTE_COLUMNS =
@@ -81,7 +86,7 @@ const ROUTE_COLUMNS =
  * cercanía se calcula en el navegador.
  */
 export async function fetchNetwork(stateId: string): Promise<Network> {
-  if (!supabase) return { routes: [], stops: [], routeStops: [] }
+  if (!supabase) return { routes: [], stops: [], routeStops: [], fares: [] }
 
   const [routesRes, stopsRes] = await Promise.all([
     supabase
@@ -98,18 +103,25 @@ export async function fetchNetwork(stateId: string): Promise<Network> {
 
   const routes = (routesRes.data ?? []) as unknown as RouteRow[]
   let routeStops: RouteStopRow[] = []
+  let fares: FareSegmentRow[] = []
   if (routes.length) {
-    const rs = await supabase
-      .from('route_stops')
-      .select('route_id,stop_sequence,stop_id')
-      .in('route_id', routes.map((r) => r.id))
-      .order('route_id')
-      .order('stop_sequence')
-      .limit(10000)
+    const ids = routes.map((r) => r.id)
+    const [rs, fs] = await Promise.all([
+      supabase
+        .from('route_stops')
+        .select('route_id,stop_sequence,stop_id')
+        .in('route_id', ids)
+        .order('route_id')
+        .order('stop_sequence')
+        .limit(10000),
+      supabase.from('fare_segments').select('route_id,from_stop_id,to_stop_id,price_mxn').in('route_id', ids).limit(20000),
+    ])
     if (rs.error) throw rs.error
+    if (fs.error) throw fs.error
     routeStops = rs.data ?? []
+    fares = (fs.data ?? []).map((f) => ({ ...f, price_mxn: Number(f.price_mxn) }))
   }
-  return { routes, stops: (stopsRes.data ?? []) as StopRow[], routeStops }
+  return { routes, stops: (stopsRes.data ?? []) as StopRow[], routeStops, fares }
 }
 
 export async function fetchFares(routeId: number): Promise<FareRow[]> {
@@ -120,4 +132,28 @@ export async function fetchFares(routeId: number): Promise<FareRow[]> {
     .eq('route_id', routeId)
   if (error) throw error
   return (data ?? []).map((f) => ({ ...f, price_mxn: Number(f.price_mxn) }))
+}
+
+/**
+ * Paradas cercanas calculadas en el servidor (PostGIS).
+ * ⚠️ Envía el punto a Supabase: úsala SOLO con puntos elegidos en el mapa o
+ * destinos, nunca con la ubicación GPS del usuario.
+ */
+export async function nearestStopsRemote(
+  lat: number,
+  lng: number,
+  radiusM: number,
+): Promise<{ stopId: number; distance: number }[] | null> {
+  if (!supabase) return null
+  const { data, error } = await supabase.rpc('find_nearest_stops', {
+    target_lat: lat,
+    target_lng: lng,
+    radius_meters: radiusM,
+    max_results: 100,
+  })
+  if (error) return null
+  return ((data ?? []) as { stop_id: number; distance_m: number }[]).map((r) => ({
+    stopId: r.stop_id,
+    distance: r.distance_m,
+  }))
 }
