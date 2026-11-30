@@ -1,22 +1,26 @@
-import { useCallback, useRef, useState } from 'react'
-import { MapView, type MapHandle } from './components/MapView'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { MapView, type MapHandle, type PlanDrawing } from './components/MapView'
 import { MapControls } from './components/MapControls'
 import { PrivacyNotice } from './components/PrivacyNotice'
 import { SearchPanel } from './components/SearchPanel'
 import { BottomSheet } from './components/BottomSheet'
 import { RouteCard } from './components/RouteCard'
 import { StopDetails } from './components/StopDetails'
+import { TripDetail } from './components/TripViews'
 import { DEFAULT_STATE, type StateInfo, type TransportType } from './data/catalog'
 import { useEphemeralLocation } from './hooks/useEphemeralLocation'
 import { useTheme } from './hooks/useTheme'
 import { useMediaQuery } from './hooks/useMediaQuery'
 import { useTransitNetwork } from './hooks/useTransitNetwork'
-import { findDirectRoutes, type RouteMatch } from './lib/search'
+import { PLANNER, alightSign, localCandidates, planTrips, type Candidate, type TripOption } from './lib/planner'
+import { nearestStopsRemote } from './lib/supabase'
+import { lineColor } from './lib/routeInfo'
 import type { Destination, LngLat, Origin, PickMode } from './types'
 
 type Detail =
   | { kind: 'route'; id: number; fromId?: number; toId?: number }
   | { kind: 'stop'; id: number }
+  | { kind: 'trip'; index: number }
   | null
 
 export default function App() {
@@ -31,7 +35,7 @@ export default function App() {
   const [destination, setDestination] = useState<Destination>(null)
   const [pickMode, setPickMode] = useState<PickMode>(null)
   const [types, setTypes] = useState<TransportType[]>([])
-  const [matches, setMatches] = useState<RouteMatch[] | null>(null)
+  const [trips, setTrips] = useState<TripOption[] | null>(null)
   const [searching, setSearching] = useState(false)
   const [detail, setDetail] = useState<Detail>(null)
   // Cambia cada vez que se abre un detalle, para desplegar el menú en celular.
@@ -64,7 +68,7 @@ export default function App() {
   const clearOrigin = useCallback(() => {
     if (origin?.kind === 'gps') location.clear()
     setOrigin(null)
-    setMatches(null)
+    setTrips(null)
   }, [origin, location])
 
   const onMapClick = useCallback(
@@ -83,7 +87,7 @@ export default function App() {
         setDestination({ label, ...p })
       }
       setPickMode(null)
-      setMatches(null)
+      setTrips(null)
     },
     [pickMode, origin, destination, location, detail],
   )
@@ -91,29 +95,88 @@ export default function App() {
   const onStateChange = useCallback((s: StateInfo) => {
     setState(s)
     setDestination(null)
-    setMatches(null)
+    setTrips(null)
     setDetail(null)
     mapRef.current?.flyTo(s.center, s.zoom)
   }, [])
 
+  /**
+   * RoutePlanner: paradas cercanas al origen y al destino → opciones directas y
+   * con 1 transbordo. El destino y un punto tocado en el mapa se consultan con
+   * find_nearest_stops (servidor). La ubicación GPS NUNCA se envía: sus paradas
+   * cercanas se calculan en el navegador con la red ya descargada.
+   */
   const onSearch = useCallback(async () => {
     if (!origin || !destination) return
     setSearching(true)
+    setDetail(null)
     try {
-      // La ubicación GPS se descifra solo para este cálculo local y se descarta.
-      const from = origin.kind === 'gps' ? await location.read() : origin
-      setMatches(from ? findDirectRoutes(network, from, destination, types) : [])
+      const R = PLANNER.searchRadiusM
+      const inNetwork = (cs: Candidate[]) => cs.filter((c) => network.stopById.has(c.stopId))
+      let originCandidates: Candidate[] = []
+      if (origin.kind === 'gps') {
+        const c = await location.read()
+        if (c) originCandidates = localCandidates(network, c, R)
+      } else {
+        originCandidates =
+          (await nearestStopsRemote(origin.lat, origin.lng, R)) ?? localCandidates(network, origin, R)
+      }
+      const destinationCandidates =
+        (await nearestStopsRemote(destination.lat, destination.lng, R)) ?? localCandidates(network, destination, R)
+      setTrips(
+        planTrips({
+          net: network,
+          fares: network.fareMap,
+          originCandidates: inNetwork(originCandidates),
+          destinationCandidates: inNetwork(destinationCandidates),
+          types,
+        }),
+      )
     } finally {
       setSearching(false)
     }
   }, [origin, destination, location, network, types])
+
+  const selectedTrip = detail?.kind === 'trip' ? trips?.[detail.index] : undefined
+
+  // Dibujo del viaje elegido (sin coordenadas GPS: el mapa resuelve 'origin' por su cuenta).
+  const plan = useMemo<PlanDrawing | null>(() => {
+    if (!selectedTrip || !destination) return null
+    const legs = selectedTrip.legs
+    const first = legs[0]
+    const last = legs[legs.length - 1]
+    const walks: PlanDrawing['walks'] = [{ from: 'origin', to: [first.board.lng, first.board.lat] }]
+    if (legs.length === 2 && legs[0].alight.id !== legs[1].board.id)
+      walks.push({ from: [legs[0].alight.lng, legs[0].alight.lat], to: [legs[1].board.lng, legs[1].board.lat] })
+    walks.push({ from: [last.alight.lng, last.alight.lat], to: [destination.lng, destination.lat] })
+    return {
+      rides: legs.map((l) => ({ coords: l.coords, color: lineColor(l.route.livery_colors) })),
+      walks,
+      sign: { at: [last.alight.lng, last.alight.lat], text: alightSign(selectedTrip) },
+    }
+  }, [selectedTrip, destination])
+
+  const openTrip = useCallback((index: number) => {
+    setDetail({ kind: 'trip', index })
+    setExpandSignal((n) => n + 1)
+  }, [])
 
   const route = detail?.kind === 'route' ? network.routeById.get(detail.id) : undefined
   const stop = detail?.kind === 'stop' ? network.stopById.get(detail.id) : undefined
 
   let panel: React.ReactNode
   let sheetTitle = '¿A dónde vas?'
-  if (route && detail?.kind === 'route') {
+  if (selectedTrip) {
+    sheetTitle = 'Tu viaje'
+    panel = (
+      <TripDetail
+        option={selectedTrip}
+        originLabel={origin?.kind === 'gps' ? 'Tu ubicación' : 'El punto de origen'}
+        onClose={() => setDetail(null)}
+        onRouteClick={(id) => openRoute(id)}
+      />
+    )
+  } else if (route && detail?.kind === 'route') {
     sheetTitle = route.name
     panel = (
       <RouteCard
@@ -149,7 +212,7 @@ export default function App() {
         destination={destination}
         onDestinationChange={(d) => {
           setDestination(d)
-          setMatches(null)
+          setTrips(null)
           if (d) mapRef.current?.flyTo([d.lng, d.lat], 13)
         }}
         pickMode={pickMode}
@@ -157,12 +220,12 @@ export default function App() {
         types={types}
         onToggleType={(t) => {
           setTypes((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]))
-          setMatches(null)
+          setTrips(null)
         }}
         onSearch={onSearch}
         searching={searching}
-        matches={matches}
-        onSelectMatch={(m) => openRoute(m.route.id, m.board.id, m.alight.id)}
+        trips={trips}
+        onSelectTrip={openTrip}
         backendReady={configured}
         networkLoading={networkLoading}
         networkError={networkError}
@@ -186,6 +249,7 @@ export default function App() {
         onRouteClick={(id) => openRoute(id)}
         onStopClick={openStop}
         picking={pickMode !== null}
+        plan={plan}
       />
 
       {/* Capa de UI sobre el mapa */}

@@ -32,6 +32,13 @@ En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consul
 - Bucket `unit-photos` (lectura pública; subir solo usuarios autenticados).
 - 3 rutas de ejemplo de Tlaxcala con `is_sample_data = true`: **horarios, tarifas, colores y coordenadas son ilustrativos** y deben verificarse en campo.
 
+## Planificador de viajes (`src/lib/planner.ts`)
+
+- Busca paradas a ≤ 2 km del origen y del destino y arma opciones **directas y con 1 transbordo** (caminando ≤ 300 m entre paradas).
+- Precio exacto por tramo desde `fare_segments` (suma si hay transbordo) y tiempo total estimado: caminata a 75 m/min (+25 % por calles), espera = ½ frecuencia, trayecto proporcional a `trip_duration_minutes`.
+- `find_nearest_stops` (servidor) se usa para el destino y para un origen tocado en el mapa. **La ubicación GPS nunca se envía**: sus paradas cercanas se calculan en el navegador.
+- En el mapa: tramo en unidad con línea sólida, tramos a pie con línea punteada (en línea recta, no sigue calles) y letrero en la parada de bajada.
+
 ## Privacidad de ubicación (`src/hooks/useEphemeralLocation.ts`)
 
 - La ubicación se cifra en RAM con AES-GCM 256 y una llave de sesión **no extraíble**.

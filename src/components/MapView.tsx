@@ -35,8 +35,23 @@ const L = {
   line: 'routes-line',
   highlight: 'routes-highlight',
   stops: 'stops-symbol',
+  planRideCasing: 'plan-ride-casing',
+  planRide: 'plan-ride',
+  planWalk: 'plan-walk',
 }
 
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+
+/** Viaje elegido para dibujar en el mapa. */
+export interface PlanDrawing {
+  /** Tramos en unidad (línea sólida con el color de la ruta). */
+  rides: { coords: [number, number][]; color: string }[]
+  /** Tramos a pie (línea punteada). 'origin' se resuelve aquí: si es GPS se descifra solo para dibujar. */
+  walks: { from: [number, number] | 'origin'; to: [number, number] }[]
+  /** Letrero en la parada de bajada. */
+  sign: { at: [number, number]; text: string }
+}
 
 export interface MapHandle {
   zoomIn(): void
@@ -61,6 +76,7 @@ interface Props {
   onRouteClick: (routeId: number) => void
   onStopClick: (stopId: number) => void
   picking: boolean
+  plan: PlanDrawing | null
 }
 
 function dot(className: string, title: string) {
@@ -71,12 +87,15 @@ function dot(className: string, title: string) {
 }
 
 export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref) {
-  const { theme, origin, destination, locationVersion, readLocation, network, selectedRouteId, selectedStopId, picking } = props
+  const { theme, origin, destination, locationVersion, readLocation, network, selectedRouteId, selectedStopId, picking, plan } = props
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<MLMap | null>(null)
   const userMarker = useRef<Marker | null>(null)
   const originMarker = useRef<Marker | null>(null)
   const destMarker = useRef<Marker | null>(null)
+  const signMarker = useRef<Marker | null>(null)
+  // GeoJSON del viaje ya resuelto (puede incluir la ubicación GPS descifrada; vive solo en el mapa).
+  const planFC = useRef<{ rides: GeoJSON.FeatureCollection; walks: GeoJSON.FeatureCollection }>({ rides: EMPTY_FC, walks: EMPTY_FC })
   const themeRef = useRef(theme)
   const cb = useRef(props)
   cb.current = props
@@ -147,8 +166,8 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
     },
   }))
 
-  const lineOpacity = (sel: number | null) =>
-    (sel == null ? 0.9 : ['case', ['==', ['get', 'id'], sel], 1, 0.25]) as never
+  const lineOpacity = (sel: number | null, planning = !!cb.current.plan) =>
+    (planning ? 0.15 : sel == null ? 0.9 : ['case', ['==', ['get', 'id'], sel], 1, 0.25]) as never
   // "zoom" solo puede ir en el interpolate de primer nivel; la selección se multiplica dentro.
   const stopSize = (sel: number | null) => {
     const k = ['case', ['==', ['get', 'id'], sel ?? -1], 1.35, 1]
@@ -198,6 +217,36 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
           'line-color': ['get', 'color'],
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 7, 15, 12],
         },
+      })
+    if (!m.getSource('plan-rides')) m.addSource('plan-rides', { type: 'geojson', data: planFC.current.rides })
+    if (!m.getSource('plan-walks')) m.addSource('plan-walks', { type: 'geojson', data: planFC.current.walks })
+    if (!m.getLayer(L.planWalk))
+      m.addLayer({
+        id: L.planWalk,
+        type: 'line',
+        source: 'plan-walks',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': themeRef.current === 'dark' ? '#e2e8f0' : '#334155',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 5],
+          'line-dasharray': [0.1, 2],
+        },
+      })
+    if (!m.getLayer(L.planRideCasing))
+      m.addLayer({
+        id: L.planRideCasing,
+        type: 'line',
+        source: 'plan-rides',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 8, 16, 14] },
+      })
+    if (!m.getLayer(L.planRide))
+      m.addLayer({
+        id: L.planRide,
+        type: 'line',
+        source: 'plan-rides',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 5, 16, 9] },
       })
     if (!m.getLayer(L.stops))
       m.addLayer({
@@ -277,8 +326,81 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
     const m = map.current
     if (!m?.getLayer(L.line)) return
     m.setFilter(L.highlight, ['==', ['get', 'id'], selectedRouteId ?? -1])
-    m.setPaintProperty(L.line, 'line-opacity', lineOpacity(selectedRouteId))
-  }, [selectedRouteId])
+    m.setPaintProperty(L.line, 'line-opacity', lineOpacity(selectedRouteId, !!plan))
+  }, [selectedRouteId, plan])
+
+  // Dibujar el viaje elegido.
+  useEffect(() => {
+    let cancelled = false
+    signMarker.current?.remove()
+    signMarker.current = null
+    ;(async () => {
+      let rides = EMPTY_FC
+      let walks = EMPTY_FC
+      const pts: [number, number][] = []
+      if (plan) {
+        // El punto de partida se resuelve aquí; la ubicación GPS se descifra solo para dibujar.
+        let originPt: [number, number] | null = null
+        const o = cb.current.origin
+        if (o?.kind === 'point') originPt = [o.lng, o.lat]
+        else if (o?.kind === 'gps') {
+          const c = await readLocation()
+          if (c) originPt = [c.lng, c.lat]
+        }
+        if (cancelled) return
+        rides = {
+          type: 'FeatureCollection',
+          features: plan.rides.map((r) => ({
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: r.coords },
+            properties: { color: r.color },
+          })),
+        }
+        walks = {
+          type: 'FeatureCollection',
+          features: plan.walks.flatMap((w) => {
+            const from = w.from === 'origin' ? originPt : w.from
+            return from ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: [from, w.to] }, properties: {} }] : []
+          }),
+        }
+        for (const r of plan.rides) pts.push(...r.coords)
+        for (const f of walks.features) pts.push(...((f.geometry as GeoJSON.LineString).coordinates as [number, number][]))
+      }
+      planFC.current = { rides, walks }
+      const m = map.current
+      if (!m) return
+      ;(m.getSource('plan-rides') as GeoJSONSource | undefined)?.setData(rides)
+      ;(m.getSource('plan-walks') as GeoJSONSource | undefined)?.setData(walks)
+      if (!plan) return
+      const el = document.createElement('div')
+      el.className = 'plan-sign'
+      el.textContent = plan.sign.text
+      signMarker.current = new Marker({ element: el, anchor: 'bottom', offset: [0, -14] }).setLngLat(plan.sign.at).addTo(m)
+      if (pts.length) {
+        const xs = pts.map((p) => p[0])
+        const ys = pts.map((p) => p[1])
+        const desktop = window.innerWidth >= 768
+        m.fitBounds(
+          [
+            [Math.min(...xs), Math.min(...ys)],
+            [Math.max(...xs), Math.max(...ys)],
+          ],
+          {
+            padding: desktop
+              ? { top: 140, bottom: 70, left: 460, right: 110 }
+              : { top: 150, bottom: window.innerHeight * 0.58, left: 50, right: 80 },
+            maxZoom: 16,
+            duration: 800,
+          },
+        )
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [plan, readLocation])
+
+  useEffect(() => () => void signMarker.current?.remove(), [])
 
   // Parada seleccionada: ícono más grande.
   useEffect(() => {

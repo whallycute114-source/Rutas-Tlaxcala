@@ -8,9 +8,11 @@ export interface TransitIndex extends Network {
   stopsOfRoute: Map<number, StopRow[]>
   /** Rutas que paran en cada parada. */
   routesAtStop: Map<number, RouteRow[]>
+  /** Tarifas por tramo: clave `ruta:desde:hasta`. */
+  fareMap: Map<string, number>
 }
 
-const EMPTY: Network = { routes: [], stops: [], routeStops: [] }
+const EMPTY: Network = { routes: [], stops: [], routeStops: [], fares: [] }
 
 export function useTransitNetwork(stateId: string, enabled: boolean) {
   const [data, setData] = useState<Network>(EMPTY)
@@ -47,7 +49,8 @@ export function useTransitNetwork(stateId: string, enabled: boolean) {
       if (!routesAtStop.has(stop.id)) routesAtStop.set(stop.id, [])
       routesAtStop.get(stop.id)!.push(route)
     }
-    return { ...data, routeById, stopById, stopsOfRoute, routesAtStop }
+    const fareMap = new Map(data.fares.map((f) => [`${f.route_id}:${f.from_stop_id}:${f.to_stop_id}`, f.price_mxn]))
+    return { ...data, routeById, stopById, stopsOfRoute, routesAtStop, fareMap }
   }, [data])
 
   return { network: index, loading, error, configured: !!supabase }
