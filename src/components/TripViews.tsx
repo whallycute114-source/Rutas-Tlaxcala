@@ -5,6 +5,7 @@ import { PLANNER, alightSign, formatMin, type RideLeg, type TripOption } from '.
 import { lineColor } from '../lib/routeInfo'
 import type { RouteRow } from '../lib/supabase'
 import { VehicleIllustration } from './VehicleIllustration'
+import { photoUrl } from '../lib/community'
 
 const money = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
@@ -19,9 +20,9 @@ export function UnitThumb({ route, className = 'h-14 w-14' }: { route: RouteRow;
   const [failed, setFailed] = useState(false)
   return (
     <span className={`grid shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-b from-sky-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 ${className}`}>
-      {route.vehicle_image_url && !failed ? (
+      {photoUrl(route.vehicle_image_url) && !failed ? (
         <img
-          src={route.vehicle_image_url}
+          src={photoUrl(route.vehicle_image_url)!}
           alt=""
           className="h-full w-full object-cover"
           loading="lazy"

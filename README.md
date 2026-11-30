@@ -25,12 +25,24 @@ La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia
 
 ## Base de datos (Supabase)
 
-En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql` y `002_vistas_app.sql`. Crean:
+En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql` y `003_aportes_votos_alertas.sql`. Crean:
 - `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
 - Vistas `routes_public` (trazado en GeoJSON; la foto solo si `vehicle_image_approved`) y `stops_public` (lat/lng), y función `find_nearest_stops(lat, lng, radio_m)`.
 - `routes.trip_duration_minutes` para estimar la hora de llegada.
 - Bucket `unit-photos` (lectura pública; subir solo usuarios autenticados).
 - 3 rutas de ejemplo de Tlaxcala con `is_sample_data = true`: **horarios, tarifas, colores y coordenadas son ilustrativos** y deben verificarse en campo.
+
+## Comunidad: aportes, votos y alertas (`003_aportes_votos_alertas.sql`)
+
+- **Aportes** (`route_contributions`): rutas nuevas dibujadas en el mapa, horarios, tarifas, paradas y fotos. Entran como *pendientes* y no tocan los datos oficiales.
+- **Votos de confianza**: 5 “Sí” de usuarios distintos (no el autor) → una regla SQL aprueba y aplica el cambio. 3 “Reportar error” (y más que los “Sí”) → se rechaza. Reputación en `user_reputation.trust_score`; los votos de cuentas con puntaje ≤ −20 no cuentan.
+- **Fotos**: se reducen en el navegador (≤ 1280 px, JPEG) y pierden los metadatos EXIF (incluida la ubicación de la cámara) antes de subirse a `unit-photos/<usuario>/`.
+- **Percances en tiempo real** (`route_alerts`): aparecen al instante con Supabase Realtime y se borran a las 2 h si nadie confirma (pg_cron cada 5 min; aunque pg_cron no esté activo, las vencidas ya no se muestran).
+
+Configuración en Supabase (una vez):
+1. **Authentication → URL Configuration**: en *Site URL* y *Redirect URLs* agrega la dirección de la app publicada (p. ej. `https://<usuario>.github.io/Rutas-Tlaxcala/`) y `http://localhost:5173/` para desarrollo.
+2. **Database → Extensions**: activa `pg_cron` (si no, vuelve a correr el último bloque de la migración 003 después de activarlo).
+3. El correo de inicio de sesión del plan gratuito tiene un límite bajo de envíos por hora; para uso real configura un SMTP propio en *Authentication → Emails*.
 
 ## Planificador de viajes (`src/lib/planner.ts`)
 
