@@ -17,6 +17,9 @@ import { useTransitNetwork } from './hooks/useTransitNetwork'
 import { AuthContext, useAuth } from './hooks/useAuth'
 import { useRouteAlerts } from './hooks/useRouteAlerts'
 import { useSnappedPath } from './hooks/useSnappedPath'
+import { useArrivalAlarm } from './hooks/useArrivalAlarm'
+import { useOccupancy } from './hooks/useOccupancy'
+import { ArrivalAlarmBanner } from './components/ArrivalAlarmBanner'
 import { walkingRoute, type StreetRoute } from './lib/streetRoutingService'
 import { ALERT_TYPES } from './lib/community'
 import { PLANNER, alightSign, localCandidates, planTrips, type Candidate, type TripOption } from './lib/planner'
@@ -39,7 +42,8 @@ export default function App() {
   const mapRef = useRef<MapHandle>(null)
 
   const [state, setState] = useState<StateInfo>(DEFAULT_STATE)
-  const { network, loading: networkLoading, error: networkError, configured } = useTransitNetwork(state.id, state.available)
+  const { network, loading: networkLoading, error: networkError, offlineSince, configured } = useTransitNetwork(state.id, state.available)
+  const alarm = useArrivalAlarm(location.watch)
   const [origin, setOrigin] = useState<Origin>(null)
   const [destination, setDestination] = useState<Destination>(null)
   const [pickMode, setPickMode] = useState<PickMode>(null)
@@ -54,6 +58,7 @@ export default function App() {
   const auth = useAuth()
   const routeIds = useMemo(() => network.routes.map((r) => r.id), [network.routes])
   const { byRoute: alertsByRoute, refresh: refreshAlerts } = useRouteAlerts(routeIds)
+  const { byRoute: occupancyByRoute, refresh: refreshOccupancy } = useOccupancy(routeIds)
   const [drawing, setDrawing] = useState(false)
   const [draft, setDraft] = useState<[number, number][]>([])
   // Snap-to-road: los puntos tocados se unen siguiendo las calles (OSRM driving).
@@ -109,10 +114,13 @@ export default function App() {
   }, [location])
 
   const clearOrigin = useCallback(() => {
-    if (origin?.kind === 'gps') location.clear()
+    if (origin?.kind === 'gps') {
+      alarm.stop()
+      location.clear()
+    }
     setOrigin(null)
     setTrips(null)
-  }, [origin, location])
+  }, [origin, location, alarm])
 
   const onMapClick = useCallback(
     (p: LngLat) => {
@@ -291,6 +299,8 @@ export default function App() {
     panel = (
       <TripDetail
         option={selectedTrip}
+        onStartAlarm={alarm.start}
+        alarmStopName={alarm.target?.name ?? null}
         realWalk={realWalk}
         realWalkLoading={!!finalWalk && finalWalk.tripId === selectedTrip.id && !finalWalk.route && selectedTrip.walkFromAlightM >= 30}
         originLabel={origin?.kind === 'gps' ? 'Tu ubicación' : 'El punto de origen'}
@@ -310,6 +320,8 @@ export default function App() {
         onStopClick={openStop}
         alerts={alertsByRoute.get(route.id) ?? []}
         onAlertsChanged={refreshAlerts}
+        occupancy={occupancyByRoute.get(route.id) ?? []}
+        onOccupancyReported={refreshOccupancy}
         stopById={network.stopById}
         stopPoint={stopPoint}
         onRequestStopPoint={() => {
@@ -327,6 +339,8 @@ export default function App() {
         stopsOfRoute={network.stopsOfRoute}
         onClose={() => setDetail(null)}
         onRouteClick={(id) => openRoute(id)}
+        occupancyByRoute={occupancyByRoute}
+        stopById={network.stopById}
       />
     )
   } else {
@@ -363,6 +377,7 @@ export default function App() {
         backendReady={configured}
         networkLoading={networkLoading}
         networkError={networkError}
+        offlineSince={offlineSince}
       />
     )
   }
@@ -425,6 +440,22 @@ export default function App() {
         >
           <PrivacyNotice active={location.hasLocation} />
         </div>
+
+        {alarm.target && (
+          <div
+            className={`absolute z-30 flex justify-center px-4 ${isDesktop ? 'top-4 right-20 left-[412px]' : 'top-16 right-0 left-0'}`}
+          >
+            <ArrivalAlarmBanner
+              target={alarm.target}
+              distance={alarm.distance}
+              accuracy={alarm.accuracy}
+              triggered={alarm.triggered}
+              error={alarm.error}
+              wakeLockOk={alarm.wakeLockOk}
+              onStop={alarm.stop}
+            />
+          </div>
+        )}
 
         {drawing && (
           <div className={`absolute left-1/2 z-10 -translate-x-1/2 ${isDesktop ? 'top-4 ml-[198px]' : 'top-16'}`}>

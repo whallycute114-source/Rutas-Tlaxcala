@@ -523,11 +523,12 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
         userMarker.current = new Marker({ element: dot('user-dot', 'Tu ubicación') })
           .setLngLat([c.lng, c.lat])
           .addTo(map.current)
+        // Solo al aparecer el marcador: durante el seguimiento no se mueve el mapa en cada lectura.
+        if (cb.current.origin?.kind === 'gps')
+          map.current.flyTo({ center: [c.lng, c.lat], zoom: Math.max(map.current.getZoom(), 14) })
       } else {
         userMarker.current.setLngLat([c.lng, c.lat])
       }
-      if (cb.current.origin?.kind === 'gps')
-        map.current.flyTo({ center: [c.lng, c.lat], zoom: Math.max(map.current.getZoom(), 14) })
     })
     return () => {
       cancelled = true

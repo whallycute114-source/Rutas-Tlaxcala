@@ -1,6 +1,9 @@
 import { TRANSPORT_TYPES } from '../data/catalog'
 import type { RouteRow, StopRow } from '../lib/supabase'
 import { VerifiedBadge } from './business/VerifiedBadge'
+import { RouteFeatures, dayNames, todayMexico } from './route/RouteFeatures'
+import { OccupancyBadge } from './route/OccupancySection'
+import type { OccupancyReport } from '../lib/community'
 import { STATUS_LABEL, destinationsFrom, hhmm, lineColor } from '../lib/routeInfo'
 
 interface Props {
@@ -9,10 +12,12 @@ interface Props {
   stopsOfRoute: Map<number, StopRow[]>
   onClose: () => void
   onRouteClick: (routeId: number) => void
+  occupancyByRoute: Map<number, OccupancyReport[]>
+  stopById: Map<number, StopRow>
 }
 
 /** Lista de todas las rutas que hacen parada en un paradero o parada. */
-export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick }: Props) {
+export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick, occupancyByRoute, stopById }: Props) {
   const sorted = [...routes].sort(
     (a, b) =>
       Number(a.status === 'suspended') - Number(b.status === 'suspended') ||
@@ -38,6 +43,12 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick 
           </p>
           <h2 className="text-lg font-bold leading-snug text-slate-900 dark:text-white">{stop.name}</h2>
           {stop.reference && <p className="text-xs text-slate-500 dark:text-slate-400">{stop.reference}</p>}
+          {!!stop.market_days?.length && (
+            <p className="mt-1 text-xs text-orange-800 dark:text-orange-300">
+              🧺 Día de plaza en {stop.municipality}: {dayNames(stop.market_days)}
+              {stop.market_days.includes(todayMexico()) && <strong> (hoy)</strong>}
+            </p>
+          )}
         </div>
       </header>
 
@@ -58,6 +69,7 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick 
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{r.name}</span>
                   {r.operator_verified && <VerifiedBadge small />}
+                  <RouteFeatures route={r} compact />
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
                     {t?.icon} {t?.label}
                     {r.operator_name ? ` · ${r.operator_name}` : ''}
@@ -71,6 +83,7 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick 
                     {hhmm(r.first_departure)}–{hhmm(r.last_departure)}
                     {r.frequency_minutes ? ` · cada ${r.frequency_minutes} min` : ''}
                   </span>
+                  <OccupancyBadge report={occupancyByRoute.get(r.id)?.[0]} stopName={(id) => stopById.get(id)?.name} />
                   {r.status !== 'active' && (
                     <span className={`mt-1 block text-xs font-semibold ${r.status === 'suspended' ? 'text-rose-600' : 'text-amber-600'}`}>
                       {STATUS_LABEL[r.status]}

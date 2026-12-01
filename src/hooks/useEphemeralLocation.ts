@@ -41,6 +41,7 @@ const supported = () =>
 
 export function useEphemeralLocation() {
   const keyRef = useRef<CryptoKey | null>(null)
+  const watchIdRef = useRef<number | null>(null)
   const sealedRef = useRef<Sealed | null>(null)
   const [status, setStatus] = useState<LocationStatus>(supported() ? 'idle' : 'unavailable')
   const [error, setError] = useState<string | null>(null)
@@ -48,8 +49,12 @@ export function useEphemeralLocation() {
   // Permite a los componentes reaccionar sin exponer las coordenadas en el estado de React.
   const [version, setVersion] = useState(0)
 
-  /** Destruye llave y coordenadas cifradas. */
+  /** Destruye llave y coordenadas cifradas (y detiene el seguimiento si estaba activo). */
   const wipe = useCallback(() => {
+    if (watchIdRef.current != null) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
     const sealed = sealedRef.current
     if (sealed) {
       sealed.iv.fill(0)
@@ -155,6 +160,43 @@ export function useEphemeralLocation() {
     }
   }, [])
 
+  /**
+   * Seguimiento continuo (para la alarma de bajada). Cada lectura se cifra
+   * reemplazando a la anterior; `onFix` recibe la coordenada en claro solo para
+   * calcular algo al momento (p. ej. una distancia) y NO debe guardarla.
+   * No se conserva ningún historial del recorrido. Devuelve la función para detener.
+   */
+  const watch = useCallback(
+    (onFix: (c: Coords) => void, onError?: (msg: string) => void): (() => void) => {
+      if (!supported()) {
+        onError?.('Tu navegador no permite ubicación segura (se requiere HTTPS).')
+        return () => {}
+      }
+      if (watchIdRef.current != null) navigator.geolocation.clearWatch(watchIdRef.current)
+      const id = navigator.geolocation.watchPosition(
+        async (pos) => {
+          const c: Coords = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }
+          try {
+            await seal(c)
+            setStatus('ready')
+            setVersion((v) => v + 1)
+            onFix(c)
+          } catch {
+            onError?.('No se pudo proteger tu ubicación.')
+          }
+        },
+        (err) => onError?.(err.code === err.PERMISSION_DENIED ? 'Permiso de ubicación denegado.' : 'Se perdió la señal de GPS. Seguimos intentando…'),
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
+      )
+      watchIdRef.current = id
+      return () => {
+        navigator.geolocation.clearWatch(id)
+        if (watchIdRef.current === id) watchIdRef.current = null
+      }
+    },
+    [seal],
+  )
+
   // Borrado al salir/cerrar la página y al desmontar.
   useEffect(() => {
     const onLeave = () => wipe()
@@ -177,5 +219,5 @@ export function useEphemeralLocation() {
     return () => window.removeEventListener('pageshow', onShow)
   }, [clear])
 
-  return { status, error, version, hasLocation: status === 'ready', request, read, clear }
+  return { status, error, version, hasLocation: status === 'ready', request, read, clear, watch }
 }

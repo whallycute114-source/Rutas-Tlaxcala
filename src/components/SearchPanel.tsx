@@ -27,6 +27,8 @@ interface Props {
   backendReady: boolean
   networkLoading: boolean
   networkError: string | null
+  /** Fecha de la copia guardada cuando no hay conexión. */
+  offlineSince?: number | null
 }
 
 /** La opción más rápida (puede no ser la primera si hay líneas verificadas arriba). */
@@ -204,6 +206,13 @@ export function SearchPanel(p: Props) {
 
       {/* Estado de la red */}
       {p.networkError && <p className="text-sm text-rose-600 dark:text-rose-400">{p.networkError}</p>}
+      {p.offlineSince && (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" role="status">
+          📴 Sin conexión: usando rutas, paradas y tarifas guardadas el{' '}
+          {new Date(p.offlineSince).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}. Aportes, votos y alertas
+          necesitan internet.
+        </p>
+      )}
       {p.networkLoading && <p className="text-xs text-slate-500 dark:text-slate-400">Cargando rutas…</p>}
 
       {/* Opciones de viaje */}

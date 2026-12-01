@@ -39,6 +39,10 @@ export interface RouteRow {
   operator_verified: boolean | null
   operator_slogan: string | null
   operator_priority: number
+  /** Indicadores de la unidad (null = sin dato). Requieren la migración 005. */
+  allows_bulky_cargo?: boolean | null
+  allows_pets?: boolean | null
+  accessible?: boolean | null
 }
 
 /** Fila de la vista `stops_public`. */
@@ -52,6 +56,8 @@ export interface StopRow {
   lng: number
   state_id: string | null
   municipality: string | null
+  /** Días de plaza del municipio (0 = domingo … 6 = sábado). Requiere la migración 005. */
+  market_days?: number[] | null
 }
 
 export interface RouteStopRow {
@@ -90,16 +96,25 @@ const ROUTE_COLUMNS =
 export async function fetchNetwork(stateId: string): Promise<Network> {
   if (!supabase) return { routes: [], stops: [], routeStops: [], fares: [] }
 
-  const [routesRes, stopsRes] = await Promise.all([
-    supabase
-      .from('routes_public')
-      .select(ROUTE_COLUMNS)
-      .eq('state_id', stateId)
-      .order('operator_priority', { ascending: false })
-      .order('name')
-      .limit(1000),
-    supabase.from('stops_public').select('id,code,name,is_terminal,reference,lat,lng,state_id,municipality').eq('state_id', stateId).limit(5000),
-  ])
+  const sb = supabase
+  const load = (extra: boolean) =>
+    Promise.all([
+      sb
+        .from('routes_public')
+        .select(ROUTE_COLUMNS + (extra ? ',allows_bulky_cargo,allows_pets,accessible' : ''))
+        .eq('state_id', stateId)
+        .order('operator_priority', { ascending: false })
+        .order('name')
+        .limit(1000),
+      sb
+        .from('stops_public')
+        .select('id,code,name,is_terminal,reference,lat,lng,state_id,municipality' + (extra ? ',market_days' : ''))
+        .eq('state_id', stateId)
+        .limit(5000),
+    ])
+  // Si la migración 005 aún no se ejecuta, las columnas nuevas no existen: se piden las de antes.
+  let [routesRes, stopsRes] = await load(true)
+  if (routesRes.error || stopsRes.error) [routesRes, stopsRes] = await load(false)
   if (routesRes.error) throw routesRes.error
   if (stopsRes.error) throw stopsRes.error
 
@@ -123,7 +138,7 @@ export async function fetchNetwork(stateId: string): Promise<Network> {
     routeStops = rs.data ?? []
     fares = (fs.data ?? []).map((f) => ({ ...f, price_mxn: Number(f.price_mxn) }))
   }
-  return { routes, stops: (stopsRes.data ?? []) as StopRow[], routeStops, fares }
+  return { routes, stops: (stopsRes.data ?? []) as unknown as StopRow[], routeStops, fares }
 }
 
 export async function fetchFares(routeId: number): Promise<FareRow[]> {
@@ -146,7 +161,7 @@ export async function nearestStopsRemote(
   lng: number,
   radiusM: number,
 ): Promise<{ stopId: number; distance: number }[] | null> {
-  if (!supabase) return null
+  if (!supabase || !navigator.onLine) return null // sin conexión: el planificador calcula en el navegador
   const { data, error } = await supabase.rpc('find_nearest_stops', {
     target_lat: lat,
     target_lng: lng,

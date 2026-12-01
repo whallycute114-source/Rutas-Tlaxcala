@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fetchNetwork, supabase, type Network, type RouteRow, type StopRow } from '../lib/supabase'
+import { loadNetwork, saveNetwork } from '../lib/offlineCache'
 
 export interface TransitIndex extends Network {
   routeById: Map<number, RouteRow>
@@ -18,21 +19,51 @@ export function useTransitNetwork(stateId: string, enabled: boolean) {
   const [data, setData] = useState<Network>(EMPTY)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Fecha de la copia guardada si se está usando sin conexión. */
+  const [offlineSince, setOfflineSince] = useState<number | null>(null)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     setData(EMPTY)
     setError(null)
+    setOfflineSince(null)
     if (!enabled || !supabase) return
     let cancelled = false
     setLoading(true)
-    fetchNetwork(stateId)
-      .then((n) => !cancelled && setData(n))
-      .catch(() => !cancelled && setError('No se pudieron cargar las rutas. Revisa tu conexión.'))
+    // 1) Muestra al instante la copia guardada (si hay); 2) actualiza desde la red.
+    loadNetwork(stateId).then((c) => {
+      if (!cancelled && c) setData((cur) => (cur.routes.length ? cur : c.network))
+    })
+    // Sin conexión confirmada por el teléfono: usar la copia guardada sin esperar reintentos.
+    const request = navigator.onLine ? fetchNetwork(stateId) : Promise.reject(new Error('offline'))
+    request
+      .then((n) => {
+        if (cancelled) return
+        setData(n)
+        setOfflineSince(null)
+        saveNetwork(stateId, n)
+      })
+      .catch(async () => {
+        if (cancelled) return
+        const c = await loadNetwork(stateId)
+        if (cancelled) return
+        if (c) {
+          setData(c.network)
+          setOfflineSince(c.savedAt)
+        } else setError('No se pudieron cargar las rutas. Revisa tu conexión.')
+      })
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [stateId, enabled])
+  }, [stateId, enabled, retry])
+
+  // Al recuperar la señal, vuelve a pedir los datos.
+  useEffect(() => {
+    const onOnline = () => setRetry((n) => n + 1)
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [])
 
   const index = useMemo<TransitIndex>(() => {
     const routeById = new Map(data.routes.map((r) => [r.id, r]))
@@ -53,5 +84,5 @@ export function useTransitNetwork(stateId: string, enabled: boolean) {
     return { ...data, routeById, stopById, stopsOfRoute, routesAtStop, fareMap }
   }, [data])
 
-  return { network: index, loading, error, configured: !!supabase }
+  return { network: index, loading, error, offlineSince, configured: !!supabase }
 }

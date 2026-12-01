@@ -5,8 +5,9 @@ import { submitContribution, uploadUnitPhoto, type ContributionKind } from '../.
 import type { RouteRow, StopRow } from '../../lib/supabase'
 import type { LngLat } from '../../types'
 import { AuthBox } from './AuthBox'
+import { FEATURES, type FeatureKey } from '../route/RouteFeatures'
 
-type Form = 'schedule' | 'fare' | 'stop_add' | 'stop_rename' | 'photo' | null
+type Form = 'schedule' | 'fare' | 'stop_add' | 'stop_rename' | 'photo' | 'features' | null
 
 const input =
   'w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900 outline-none focus:border-teal-500 md:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
@@ -44,6 +45,12 @@ export function RouteContribute({ route, stops, openForm, onRequestStopPoint, st
   const [afterId, setAfterId] = useState<number | ''>(stops[0]?.id ?? '')
   const [isTerminal, setIsTerminal] = useState(false)
   const [renameId, setRenameId] = useState<number>(stops[0]?.id ?? 0)
+  const tri = (v: boolean | null | undefined) => (v === true ? 'yes' : v === false ? 'no' : '')
+  const [feat, setFeat] = useState<Record<FeatureKey, string>>({
+    allows_bulky_cargo: tri(route.allows_bulky_cargo),
+    allows_pets: tri(route.allows_pets),
+    accessible: tri(route.accessible),
+  })
   const [photo, setPhoto] = useState<{ blob: Blob; url: string; kb: number; origKb: number } | null>(null)
 
   useEffect(() => {
@@ -75,6 +82,7 @@ export function RouteContribute({ route, stops, openForm, onRequestStopPoint, st
     { id: 'stop_add', label: 'Agregar parada' },
     { id: 'stop_rename', label: 'Corregir nombre de parada' },
     { id: 'photo', label: 'Subir foto de la unidad' },
+    { id: 'features', label: 'Bultos, mascotas, accesibilidad' },
   ]
 
   return (
@@ -128,6 +136,14 @@ export function RouteContribute({ route, stops, openForm, onRequestStopPoint, st
                   })
                 } else if (form === 'stop_rename') {
                   await send('stop_rename', { stop_id: renameId, name: stopName.trim() })
+                } else if (form === 'features') {
+                  const p: Record<string, boolean | null> = {}
+                  for (const f of FEATURES) {
+                    const now = tri(route[f.key])
+                    if (feat[f.key] !== now) p[f.key] = feat[f.key] === '' ? null : feat[f.key] === 'yes'
+                  }
+                  if (!Object.keys(p).length) return setMsg({ ok: false, text: 'No cambiaste nada.' })
+                  await send('features', p)
                 } else if (form === 'photo') {
                   if (!photo || !user) return setMsg({ ok: false, text: 'Elige una foto.' })
                   setBusy(true)
@@ -198,6 +214,25 @@ export function RouteContribute({ route, stops, openForm, onRequestStopPoint, st
                   </label>
                   <label className={label}>Nombre correcto<input required minLength={2} maxLength={120} className={input} value={stopName} onChange={(e) => setStopName(e.target.value)} /></label>
                 </>
+              )}
+
+              {form === 'features' && (
+                <div className="flex flex-col gap-2">
+                  {FEATURES.map((f) => (
+                    <label key={f.key} className="flex items-center justify-between gap-2 text-sm text-slate-700 dark:text-slate-200">
+                      <span>{f.icon} {f.label}</span>
+                      <select
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-base md:text-sm dark:border-slate-700 dark:bg-slate-800"
+                        value={feat[f.key]}
+                        onChange={(e) => setFeat({ ...feat, [f.key]: e.target.value })}
+                      >
+                        <option value="">Sin dato</option>
+                        <option value="yes">Sí</option>
+                        <option value="no">No</option>
+                      </select>
+                    </label>
+                  ))}
+                </div>
               )}
 
               {form === 'photo' && (
