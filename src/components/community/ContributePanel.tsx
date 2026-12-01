@@ -3,6 +3,7 @@ import { TRANSPORT_TYPES, type TransportType } from '../../data/catalog'
 import { useAuthContext } from '../../hooks/useAuth'
 import { submitContribution, type Contribution } from '../../lib/community'
 import { distanceM, formatDistance } from '../../lib/geo'
+import { STREET_ATTRIBUTION, simplifyPath } from '../../lib/streetRoutingService'
 import type { StopRow } from '../../lib/supabase'
 import { AuthBox } from './AuthBox'
 import { ContributionList } from './ContributionList'
@@ -16,6 +17,12 @@ interface Props {
   stateName: string
   stopById: Map<number, StopRow>
   draft: [number, number][]
+  /** Trazado ya ajustado a las calles (o recto donde no se pudo). */
+  snappedPath: [number, number][]
+  snapToRoads: boolean
+  onSnapToRoads: (v: boolean) => void
+  snapPending: number
+  snapStraightSegments: number
   drawing: boolean
   onStartDraw: () => void
   onUndo: () => void
@@ -71,7 +78,8 @@ export function ContributePanel(p: Props) {
           {!p.drawing && p.draft.length === 0 ? (
             <>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
-                Toca el mapa punto por punto siguiendo las calles por donde pasa la unidad, desde su base hasta el final del recorrido.
+                Toca el mapa en la base, en las esquinas donde la unidad da vuelta y en el final del recorrido. Con “Seguir calles” activado,
+                cada tramo se une solo por las avenidas reales.
               </p>
               <button onClick={p.onStartDraw} className="mt-2 w-full rounded-xl bg-teal-600 px-3 py-2.5 text-sm font-semibold text-white hover:bg-teal-700">
                 Empezar a dibujar
@@ -83,6 +91,7 @@ export function ContributePanel(p: Props) {
               onSubmit={async (e) => {
                 e.preventDefault()
                 if (p.draft.length < 2) return setMsg({ ok: false, text: 'Toca al menos 2 puntos en el mapa.' })
+                if (p.snapPending > 0) return setMsg({ ok: false, text: 'Espera un momento: aún se están ajustando tramos a las calles.' })
                 setBusy(true)
                 setMsg(null)
                 try {
@@ -98,7 +107,8 @@ export function ContributePanel(p: Props) {
                       destination_name: destName.trim(),
                       signboard_text: signboard.trim(),
                       livery_colors: colors.map((c) => c.toUpperCase()),
-                      path: p.draft.map(([x, y]) => [Number(x.toFixed(6)), Number(y.toFixed(6))]),
+                      // Trazado por calles, simplificado a ≤ 480 puntos (el servidor acepta hasta 500).
+                      path: simplifyPath(p.snappedPath).map(([x, y]) => [Number(x.toFixed(6)), Number(y.toFixed(6))]),
                     },
                   })
                   setMsg({ ok: true, text: '¡Gracias! Tu ruta quedó pendiente de verificación.' })
@@ -118,7 +128,8 @@ export function ContributePanel(p: Props) {
             >
               <div className="flex items-center justify-between rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <span>
-                  {p.draft.length} puntos · {formatDistance(pathLength(p.draft))}
+                  {p.draft.length} puntos · {formatDistance(pathLength(p.snappedPath))}
+                  {p.snapPending > 0 && ' · ajustando a calles…'}
                 </span>
                 <span className="flex gap-3">
                   {!p.drawing && (
@@ -134,6 +145,17 @@ export function ContributePanel(p: Props) {
                   </button>
                 </span>
               </div>
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input type="checkbox" checked={p.snapToRoads} onChange={(e) => p.onSnapToRoads(e.target.checked)} />
+                Seguir calles automáticamente
+              </label>
+              {p.snapToRoads && p.snapStraightSegments > 0 && (
+                <p className="-mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                  {p.snapStraightSegments === 1 ? 'Un tramo quedó' : `${p.snapStraightSegments} tramos quedaron`} en línea recta porque el servicio de calles
+                  no respondió a tiempo. Puedes deshacer y volver a tocar el punto.
+                </p>
+              )}
+              {p.snapToRoads && <p className="-mt-1 text-[10px] text-slate-400">{STREET_ATTRIBUTION}</p>}
               <label className={label}>Nombre de la ruta<input required minLength={3} maxLength={120} className={input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Tlaxcala - Tlaxco" /></label>
               <label className={label}>Tipo de unidad
                 <select className={input} value={type} onChange={(e) => setType(e.target.value as TransportType)}>

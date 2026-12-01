@@ -65,6 +65,14 @@ Las líneas verificadas muestran la insignia **Línea Oficial Verificada**, sube
 - Banners de negocios locales sin rastreo: inserta filas en `ad_banners` desde el panel (imagen y enlace HTTPS, proporción 3:1).
 - Código de terceros (opcional): define la variable de repositorio `VITE_AD_IFRAME_URL`; se carga en un iframe aislado sin acceso a la app ni a la ubicación. `VITE_ADS_CONTACT_URL` agrega un enlace “Anúnciate aquí”.
 
+## Trazado por calles (`src/lib/streetRoutingService.ts`)
+
+- **Caminata final** (parada de descenso → destino): perfil `foot` de OSRM; el letrero y el total usan la distancia real a 75 m/min.
+- **Snap-to-road** al dibujar rutas nuevas: cada par de puntos tocados se une con el perfil `driving`; el trazado se simplifica a ≤ 480 puntos al enviarlo.
+- **Respaldo**: si el servicio tarda más de 4 s o falla, ese tramo queda en línea recta (con aviso). Caché por tramo y fila de 1 petición/segundo (política de los servidores demo).
+- **Servidores**: `driving` → `router.project-osrm.org` (demo oficial, solo calcula rutas en coche); `foot` → `routing.openstreetmap.de/routed-foot` (FOSSGIS). Cámbialos con las variables `VITE_OSRM_DRIVING_URL` y `VITE_OSRM_FOOT_URL` (p. ej. un OSRM propio si el uso crece).
+- **Privacidad**: solo se envían la parada, el destino y los puntos tocados al dibujar. La ubicación GPS nunca se envía; la caminata inicial se dibuja en línea recta.
+
 ## Planificador de viajes (`src/lib/planner.ts`)
 
 - Busca paradas a ≤ 2 km del origen y del destino y arma opciones **directas y con 1 transbordo** (caminando ≤ 300 m entre paradas).

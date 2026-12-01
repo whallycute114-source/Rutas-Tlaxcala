@@ -37,6 +37,8 @@ jobs:
           # Opcionales (Settings → Secrets and variables → Actions → Variables):
           VITE_AD_IFRAME_URL: ${{ vars.VITE_AD_IFRAME_URL }}
           VITE_ADS_CONTACT_URL: ${{ vars.VITE_ADS_CONTACT_URL }}
+          VITE_OSRM_DRIVING_URL: ${{ vars.VITE_OSRM_DRIVING_URL }}
+          VITE_OSRM_FOOT_URL: ${{ vars.VITE_OSRM_FOOT_URL }}
 
       - name: Fallback SPA (404 → index)
         run: cp dist/index.html dist/404.html
