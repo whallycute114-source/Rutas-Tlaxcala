@@ -50,7 +50,7 @@ export interface PlanDrawing {
   /** Tramos en unidad (línea sólida con el color de la ruta). */
   rides: { coords: [number, number][]; color: string }[]
   /** Tramos a pie (línea punteada). 'origin' se resuelve aquí: si es GPS se descifra solo para dibujar. */
-  walks: { from: [number, number] | 'origin'; to: [number, number] }[]
+  walks: { from: [number, number] | 'origin'; to: [number, number]; coords?: [number, number][] }[]
   /** Letrero en la parada de bajada. */
   sign: { at: [number, number]; text: string }
 }
@@ -88,8 +88,9 @@ interface Props {
   onStopClick: (stopId: number) => void
   picking: boolean
   plan: PlanDrawing | null
-  /** Ruta que el usuario está dibujando (o una propuesta en vista previa). */
-  draft: [number, number][] | null
+  /** Ruta que el usuario está dibujando (o una propuesta en vista previa):
+   *  `line` = trazado (ya ajustado a las calles), `points` = puntos tocados. */
+  draft: { line: [number, number][]; points: [number, number][] } | null
   alerts: AlertMarker[]
 }
 
@@ -145,16 +146,16 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
   const draftFC = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
-      features: !draft?.length
+      features: !draft?.points.length
         ? []
         : [
-            ...(draft.length > 1
-              ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: draft }, properties: {} }]
+            ...(draft.line.length > 1
+              ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: draft.line }, properties: {} }]
               : []),
-            ...draft.map((c, i) => ({
+            ...draft.points.map((c, i) => ({
               type: 'Feature' as const,
               geometry: { type: 'Point' as const, coordinates: c },
-              properties: { end: i === 0 || i === draft.length - 1 },
+              properties: { end: i === 0 || i === draft.points.length - 1 },
             })),
           ],
     }),
@@ -448,7 +449,9 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView(props, ref)
           type: 'FeatureCollection',
           features: plan.walks.flatMap((w) => {
             const from = w.from === 'origin' ? originPt : w.from
-            return from ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates: [from, w.to] }, properties: {} }] : []
+            // Trazado por calles si ya llegó de OSRM; si no, línea recta.
+            const coordinates = w.coords && w.coords.length > 1 ? w.coords : from ? [from, w.to] : null
+            return coordinates ? [{ type: 'Feature' as const, geometry: { type: 'LineString' as const, coordinates }, properties: {} }] : []
           }),
         }
         for (const r of plan.rides) pts.push(...r.coords)

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { TRANSPORT_TYPES } from '../data/catalog'
 import { formatDistance } from '../lib/geo'
-import { PLANNER, alightSign, formatMin, type RideLeg, type TripOption } from '../lib/planner'
+import { PLANNER, alightSign, finalWalkInfo, formatMin, type RideLeg, type TripOption } from '../lib/planner'
+import { STREET_ATTRIBUTION, type StreetRoute } from '../lib/streetRoutingService'
 import { lineColor } from '../lib/routeInfo'
 import type { RouteRow } from '../lib/supabase'
 import { VehicleIllustration } from './VehicleIllustration'
@@ -144,13 +145,21 @@ export function TripDetail({
   originLabel,
   onClose,
   onRouteClick,
+  realWalk,
+  realWalkLoading,
 }: {
   option: TripOption
   originLabel: string
   onClose: () => void
   onRouteClick: (id: number) => void
+  /** Caminata final por calles (OSRM); null mientras carga o si no aplica. */
+  realWalk?: StreetRoute | null
+  realWalkLoading?: boolean
 }) {
   const [a, b] = option.legs
+  const fw = finalWalkInfo(option, realWalk)
+  // El total se corrige con la caminata real cuando llega.
+  const totalMin = option.totalMin - option.walkFromAlightM / PLANNER.walkSpeed + fw.minutes
   return (
     <article className="flex flex-col gap-4" aria-label="Detalle del viaje">
       <header className="flex items-start gap-3">
@@ -166,7 +175,7 @@ export function TripDetail({
             {option.legs.length === 1 ? 'Viaje directo' : 'Viaje con 1 transbordo'}
           </p>
           <div className="mt-1 flex items-baseline gap-4">
-            <span className="text-2xl font-bold text-slate-900 dark:text-white">{formatMin(option.totalMin)}</span>
+            <span className="text-2xl font-bold text-slate-900 dark:text-white">{formatMin(totalMin)}</span>
             <span className="text-xl font-bold text-teal-700 dark:text-teal-400">{priceText(option)}</span>
           </div>
         </div>
@@ -174,7 +183,7 @@ export function TripDetail({
 
       {/* Letrero principal */}
       <p className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white dark:bg-teal-500 dark:text-slate-950" role="status">
-        {alightSign(option)}
+        {alightSign(option, realWalk)}
       </p>
 
       <ol>
@@ -194,7 +203,9 @@ export function TripDetail({
           text={
             option.walkFromAlightM < 30
               ? `Llegaste: tu destino está junto a ${option.legs[option.legs.length - 1].alight.name}.`
-              : `Camina ${walk(option.walkFromAlightM)} hasta tu destino${option.destinationOffRoute ? ' (no hay rutas que lleguen justo ahí)' : ''}.`
+              : `Camina ${walk(fw.meters)} hasta tu destino${option.destinationOffRoute ? ' (no hay rutas que lleguen justo ahí)' : ''}. ${
+                  realWalkLoading ? 'Calculando el camino por calles…' : fw.byStreets ? 'Camino por calles reales.' : 'Distancia aproximada (en línea recta).'
+                }`
           }
         />
       </ol>
@@ -213,7 +224,10 @@ export function TripDetail({
 
       <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
         Tiempos estimados: caminata a {PLANNER.walkSpeed} m/min con {Math.round((PLANNER.walkDetour - 1) * 100)}% extra por calles, espera de la mitad
-        de la frecuencia y trayecto proporcional a la duración de la ruta. El camino a pie se dibuja en línea recta: sigue las calles.
+        de la frecuencia y trayecto proporcional a la duración de la ruta.{' '}
+        {fw.byStreets
+          ? `La caminata final sigue calles reales (${STREET_ATTRIBUTION}); la caminata inicial se dibuja en línea recta para no enviar tu ubicación.`
+          : 'El camino a pie se dibuja en línea recta: sigue las calles.'}
       </p>
     </article>
   )

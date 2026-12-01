@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapView, type AlertMarker, type MapHandle, type PlanDrawing } from './components/MapView'
 import { ContributePanel } from './components/community/ContributePanel'
 import { OperatorPortal } from './components/business/OperatorPortal'
@@ -16,6 +16,8 @@ import { useMediaQuery } from './hooks/useMediaQuery'
 import { useTransitNetwork } from './hooks/useTransitNetwork'
 import { AuthContext, useAuth } from './hooks/useAuth'
 import { useRouteAlerts } from './hooks/useRouteAlerts'
+import { useSnappedPath } from './hooks/useSnappedPath'
+import { walkingRoute, type StreetRoute } from './lib/streetRoutingService'
 import { ALERT_TYPES } from './lib/community'
 import { PLANNER, alightSign, localCandidates, planTrips, type Candidate, type TripOption } from './lib/planner'
 import { nearestStopsRemote } from './lib/supabase'
@@ -54,6 +56,9 @@ export default function App() {
   const { byRoute: alertsByRoute, refresh: refreshAlerts } = useRouteAlerts(routeIds)
   const [drawing, setDrawing] = useState(false)
   const [draft, setDraft] = useState<[number, number][]>([])
+  // Snap-to-road: los puntos tocados se unen siguiendo las calles (OSRM driving).
+  const [snapToRoads, setSnapToRoads] = useState(true)
+  const snapped = useSnappedPath(draft, snapToRoads)
   const [preview, setPreview] = useState<[number, number][] | null>(null)
   const [stopPoint, setStopPoint] = useState<LngLat | null>(null)
 
@@ -190,6 +195,25 @@ export default function App() {
   const selectedTrip = detail?.kind === 'trip' ? trips?.[detail.index] : undefined
 
   // Dibujo del viaje elegido (sin coordenadas GPS: el mapa resuelve 'origin' por su cuenta).
+  // Caminata final (parada de descenso → destino) por calles reales con OSRM `foot`.
+  // Solo se envían la parada y el destino elegidos, nunca la ubicación GPS.
+  const [finalWalk, setFinalWalk] = useState<{ tripId: string; route: StreetRoute | null } | null>(null)
+  useEffect(() => {
+    if (!selectedTrip || !destination) return
+    const last = selectedTrip.legs[selectedTrip.legs.length - 1]
+    const tripId = selectedTrip.id
+    if (selectedTrip.walkFromAlightM < 30) return setFinalWalk({ tripId, route: null })
+    let cancelled = false
+    setFinalWalk({ tripId, route: null })
+    walkingRoute([last.alight.lng, last.alight.lat], [destination.lng, destination.lat]).then(
+      (r) => !cancelled && setFinalWalk({ tripId, route: r }),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [selectedTrip, destination])
+  const realWalk = finalWalk && selectedTrip && finalWalk.tripId === selectedTrip.id ? finalWalk.route : null
+
   const plan = useMemo<PlanDrawing | null>(() => {
     if (!selectedTrip || !destination) return null
     const legs = selectedTrip.legs
@@ -198,13 +222,17 @@ export default function App() {
     const walks: PlanDrawing['walks'] = [{ from: 'origin', to: [first.board.lng, first.board.lat] }]
     if (legs.length === 2 && legs[0].alight.id !== legs[1].board.id)
       walks.push({ from: [legs[0].alight.lng, legs[0].alight.lat], to: [legs[1].board.lng, legs[1].board.lat] })
-    walks.push({ from: [last.alight.lng, last.alight.lat], to: [destination.lng, destination.lat] })
+    walks.push({
+      from: [last.alight.lng, last.alight.lat],
+      to: [destination.lng, destination.lat],
+      coords: realWalk?.source === 'osrm' ? realWalk.coords : undefined,
+    })
     return {
       rides: legs.map((l) => ({ coords: l.coords, color: lineColor(l.route.livery_colors) })),
       walks,
-      sign: { at: [last.alight.lng, last.alight.lat], text: alightSign(selectedTrip) },
+      sign: { at: [last.alight.lng, last.alight.lat], text: alightSign(selectedTrip, realWalk) },
     }
-  }, [selectedTrip, destination])
+  }, [selectedTrip, destination, realWalk])
 
   const openTrip = useCallback((index: number) => {
     setDetail({ kind: 'trip', index })
@@ -227,6 +255,11 @@ export default function App() {
         stateName={state.name}
         stopById={network.stopById}
         draft={draft}
+        snappedPath={snapped.path}
+        snapToRoads={snapToRoads}
+        onSnapToRoads={setSnapToRoads}
+        snapPending={snapped.pending}
+        snapStraightSegments={snapped.straightSegments}
         drawing={drawing}
         onStartDraw={() => {
           setDrawing(true)
@@ -258,6 +291,8 @@ export default function App() {
     panel = (
       <TripDetail
         option={selectedTrip}
+        realWalk={realWalk}
+        realWalkLoading={!!finalWalk && finalWalk.tripId === selectedTrip.id && !finalWalk.route && selectedTrip.walkFromAlightM >= 30}
         originLabel={origin?.kind === 'gps' ? 'Tu ubicación' : 'El punto de origen'}
         onClose={() => setDetail(null)}
         onRouteClick={(id) => openRoute(id)}
@@ -350,7 +385,7 @@ export default function App() {
         onStopClick={openStop}
         picking={pickMode !== null || drawing}
         plan={plan}
-        draft={drawing || draft.length ? draft : preview}
+        draft={drawing || draft.length ? { line: snapped.path, points: draft } : preview ? { line: preview, points: [preview[0], preview[preview.length - 1]] } : null}
         alerts={alertMarkers}
       />
 
@@ -394,7 +429,9 @@ export default function App() {
         {drawing && (
           <div className={`absolute left-1/2 z-10 -translate-x-1/2 ${isDesktop ? 'top-4 ml-[198px]' : 'top-16'}`}>
             <div className="pointer-events-auto flex items-center gap-3 whitespace-nowrap rounded-full bg-orange-600 px-4 py-2 text-sm font-medium text-white shadow-lg">
-              <span>Toca el mapa para trazar · {draft.length} puntos</span>
+              <span>
+                Toca el mapa para trazar · {draft.length} puntos{snapped.pending > 0 ? ' · ajustando a calles…' : ''}
+              </span>
               <button className="underline disabled:opacity-50" disabled={!draft.length} onClick={() => setDraft((d) => d.slice(0, -1))}>
                 Deshacer
               </button>

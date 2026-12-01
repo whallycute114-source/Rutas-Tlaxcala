@@ -297,12 +297,20 @@ export function localCandidates(net: TransitIndex, p: LngLat, radius = PLANNER.s
     .sort((a, b) => a.distance - b.distance)
 }
 
+/** Caminata final: real (OSRM por calles) si está disponible; si no, la estimación. */
+export function finalWalkInfo(o: TripOption, real?: { distanceM: number; source: 'osrm' | 'fallback' } | null) {
+  const byStreets = real?.source === 'osrm'
+  const meters = byStreets ? real!.distanceM : o.walkFromAlightM
+  return { meters, minutes: walkMin(meters), byStreets }
+}
+
 /** Letrero del último tramo. */
-export function alightSign(o: TripOption): string {
+export function alightSign(o: TripOption, real?: { distanceM: number; source: 'osrm' | 'fallback' } | null): string {
   const last = o.legs[o.legs.length - 1]
-  const m = Math.round(o.walkFromAlightM / 10) * 10
+  const { meters, minutes } = finalWalkInfo(o, real)
+  const m = Math.round(meters / 10) * 10
   if (m < 30) return `Baja en ${last.alight.name}: tu destino está ahí mismo`
-  const min = Math.max(1, Math.round(walkMin(o.walkFromAlightM)))
+  const min = Math.max(1, Math.round(minutes))
   return `Baja en ${last.alight.name} y camina ${m.toLocaleString('es-MX')} metros (${min} min) hasta tu destino`
 }
 
