@@ -9,6 +9,10 @@ import { VoteBar, useInfoVotes } from './community/VoteBar'
 import { RouteContribute } from './community/RouteContribute'
 import { ContributionList } from './community/ContributionList'
 import { AlertsSection } from './community/AlertsSection'
+import { VerifiedBadge } from './business/VerifiedBadge'
+import { OfficialNotices } from './business/OfficialNotices'
+import { AdSlot } from './business/AdSlot'
+import { fetchNotices, type OfficialNotice } from '../lib/business'
 
 interface Props {
   route: RouteRow
@@ -79,6 +83,20 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
   const correct = (form: 'schedule' | 'fare' | 'photo') => setOpenForm((o) => ({ form, n: o.n + 1 }))
   const [reload, setReload] = useState(0)
 
+  // Avisos oficiales de la empresa (para esta ruta o para todas sus rutas).
+  const [notices, setNotices] = useState<OfficialNotice[]>([])
+  useEffect(() => {
+    setNotices([])
+    if (!route.operator_verified || route.operator_id == null) return
+    let cancelled = false
+    fetchNotices({ operatorIds: [route.operator_id] }).then(
+      (list) => !cancelled && setNotices(list.filter((n) => n.route_id == null || n.route_id === route.id)),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [route.id, route.operator_id, route.operator_verified])
+
   return (
     <article className="flex flex-col gap-4" aria-label={`Ruta ${route.name}`}>
       <header className="flex items-start gap-3">
@@ -98,17 +116,14 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
           {route.operator_name && (
             <p className="mt-0.5 flex flex-wrap items-center gap-1 text-sm text-slate-600 dark:text-slate-300">
               {route.operator_name}
-              {route.operator_verified && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-100 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 dark:bg-sky-950 dark:text-sky-300" title="Empresa verificada">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M5 12l5 5L20 7" /></svg>
-                  Verificada
-                </span>
-              )}
+              {route.operator_verified && <VerifiedBadge />}
             </p>
           )}
           {route.operator_slogan && <p className="text-xs italic text-slate-500 dark:text-slate-400">“{route.operator_slogan}”</p>}
         </div>
       </header>
+
+      <OfficialNotices notices={notices} />
 
       {route.is_sample_data && (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
@@ -259,6 +274,8 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
         stopPoint={stopPoint}
         onSubmitted={() => setReload((n) => n + 1)}
       />
+      {/* Publicidad: solo aquí, al final del panel de la ruta. */}
+      <AdSlot stateId={route.state_id} placement={String(route.id)} />
     </article>
   )
 }

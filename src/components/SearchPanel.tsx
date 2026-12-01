@@ -23,10 +23,14 @@ interface Props {
   searching: boolean
   trips: TripOption[] | null
   onSelectTrip: (index: number) => void
+  onOpenOperatorPortal: () => void
   backendReady: boolean
   networkLoading: boolean
   networkError: string | null
 }
+
+/** La opción más rápida (puede no ser la primera si hay líneas verificadas arriba). */
+const fastestId = (trips: TripOption[]) => trips.reduce((a, b) => (b.totalMin < a.totalMin ? b : a)).id
 
 const field =
   'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 outline-none md:text-sm transition placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900'
@@ -221,7 +225,7 @@ export function SearchPanel(p: Props) {
               <ul className="flex flex-col gap-2">
                 {p.trips.map((t, i) => (
                   <li key={t.id}>
-                    <TripOptionCard option={t} best={i === 0 && p.trips!.length > 1} onSelect={() => p.onSelectTrip(i)} />
+                    <TripOptionCard option={t} best={p.trips!.length > 1 && t.id === fastestId(p.trips!)} onSelect={() => p.onSelectTrip(i)} />
                   </li>
                 ))}
               </ul>
@@ -229,6 +233,16 @@ export function SearchPanel(p: Props) {
           )}
         </div>
       )}
+      {/* Menú */}
+      <nav className="mt-2 border-t border-slate-100 pt-3 dark:border-slate-800" aria-label="Más opciones">
+        <button
+          onClick={p.onOpenOperatorPortal}
+          className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <span aria-hidden>🚌</span> Soy Empresa Transportista
+          <span className="ml-auto text-slate-400" aria-hidden>›</span>
+        </button>
+      </nav>
     </div>
   )
 }

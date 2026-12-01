@@ -34,6 +34,7 @@ export interface RouteRow {
   vehicle_image_url: string | null
   is_sample_data: boolean
   path_geojson: GeoJSON.LineString | null
+  operator_id: number | null
   operator_name: string | null
   operator_verified: boolean | null
   operator_slogan: string | null
@@ -79,7 +80,7 @@ export interface Network {
 const ROUTE_COLUMNS =
   'id,code,state_id,name,transport_type,status,frequency_minutes,first_departure,last_departure,' +
   'trip_duration_minutes,livery_colors,signboard_text,vehicle_image_url,is_sample_data,path_geojson,' +
-  'operator_name,operator_verified,operator_slogan,operator_priority'
+  'operator_id,operator_name,operator_verified,operator_slogan,operator_priority'
 
 /**
  * Descarga la red de un estado (rutas, paradas y orden de paradas).

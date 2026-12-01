@@ -1,5 +1,6 @@
 import { TRANSPORT_TYPES } from '../data/catalog'
 import type { RouteRow, StopRow } from '../lib/supabase'
+import { VerifiedBadge } from './business/VerifiedBadge'
 import { STATUS_LABEL, destinationsFrom, hhmm, lineColor } from '../lib/routeInfo'
 
 interface Props {
@@ -15,6 +16,7 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick 
   const sorted = [...routes].sort(
     (a, b) =>
       Number(a.status === 'suspended') - Number(b.status === 'suspended') ||
+      Number(!!b.operator_verified) - Number(!!a.operator_verified) ||
       b.operator_priority - a.operator_priority ||
       a.name.localeCompare(b.name, 'es'),
   )
@@ -55,6 +57,7 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick 
                 <span className="w-1.5 shrink-0 rounded-full" style={{ background: lineColor(r.livery_colors) }} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{r.name}</span>
+                  {r.operator_verified && <VerifiedBadge small />}
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
                     {t?.icon} {t?.label}
                     {r.operator_name ? ` · ${r.operator_name}` : ''}
