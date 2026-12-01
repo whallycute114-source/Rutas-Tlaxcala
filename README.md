@@ -25,7 +25,7 @@ La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia
 
 ## Base de datos (Supabase)
 
-En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql` y `003_aportes_votos_alertas.sql`. Crean:
+En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql`, `003_aportes_votos_alertas.sql` y `004_empresas_y_anuncios.sql`. Crean:
 - `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
 - Vistas `routes_public` (trazado en GeoJSON; la foto solo si `vehicle_image_approved`) y `stops_public` (lat/lng), y función `find_nearest_stops(lat, lng, radio_m)`.
 - `routes.trip_duration_minutes` para estimar la hora de llegada.
@@ -43,6 +43,27 @@ Configuración en Supabase (una vez):
 1. **Authentication → URL Configuration**: en *Site URL* y *Redirect URLs* agrega la dirección de la app publicada (p. ej. `https://<usuario>.github.io/Rutas-Tlaxcala/`) y `http://localhost:5173/` para desarrollo.
 2. **Database → Extensions**: activa `pg_cron` (si no, vuelve a correr el último bloque de la migración 003 después de activarlo).
 3. El correo de inicio de sesión del plan gratuito tiene un límite bajo de envíos por hora; para uso real configura un SMTP propio en *Authentication → Emails*.
+
+## Empresas de transporte y anuncios (`004_empresas_y_anuncios.sql`)
+
+**Soy Empresa Transportista** (menú al final del panel de búsqueda): las líneas solicitan verificación. Sus datos de contacto solo los ve quien envió la solicitud. La aprobación es **manual**, desde el SQL Editor:
+
+```sql
+-- Ver solicitudes pendientes
+select id, company_name, contact_name, phone, email, route_ids, other_routes, message
+from operator_requests where status = 'pending' order by created_at;
+
+-- Aprobar (crea/reutiliza la empresa, la verifica, le asigna las rutas y da permiso de publicar avisos)
+select approve_operator_request(<id>);
+-- o rechazar
+select reject_operator_request(<id>, 'motivo');
+```
+
+Las líneas verificadas muestran la insignia **Línea Oficial Verificada**, suben al principio de los resultados si no tardan más de 10 min extra que la opción más rápida, y pueden publicar avisos oficiales (máximo 31 días).
+
+**Anuncios (`AdSlot`)**: un único espacio con la etiqueta “Publicidad”, al final de la tarjeta de ruta (nunca sobre el mapa ni en ventanas emergentes). Si no hay anuncio, no aparece.
+- Banners de negocios locales sin rastreo: inserta filas en `ad_banners` desde el panel (imagen y enlace HTTPS, proporción 3:1).
+- Código de terceros (opcional): define la variable de repositorio `VITE_AD_IFRAME_URL`; se carga en un iframe aislado sin acceso a la app ni a la ubicación. `VITE_ADS_CONTACT_URL` agrega un enlace “Anúnciate aquí”.
 
 ## Planificador de viajes (`src/lib/planner.ts`)
 

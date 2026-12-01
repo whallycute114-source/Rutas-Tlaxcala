@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { MapView, type AlertMarker, type MapHandle, type PlanDrawing } from './components/MapView'
 import { ContributePanel } from './components/community/ContributePanel'
+import { OperatorPortal } from './components/business/OperatorPortal'
 import { MapControls } from './components/MapControls'
 import { PrivacyNotice } from './components/PrivacyNotice'
 import { SearchPanel } from './components/SearchPanel'
@@ -26,6 +27,7 @@ type Detail =
   | { kind: 'stop'; id: number }
   | { kind: 'trip'; index: number }
   | { kind: 'contribute' }
+  | { kind: 'operator' }
   | null
 
 export default function App() {
@@ -214,7 +216,10 @@ export default function App() {
 
   let panel: React.ReactNode
   let sheetTitle = '¿A dónde vas?'
-  if (detail?.kind === 'contribute') {
+  if (detail?.kind === 'operator') {
+    sheetTitle = 'Soy Empresa Transportista'
+    panel = <OperatorPortal stateId={state.id} stateName={state.name} routes={network.routes} onClose={() => setDetail(null)} />
+  } else if (detail?.kind === 'contribute') {
     sheetTitle = 'Aportar información'
     panel = (
       <ContributePanel
@@ -316,6 +321,10 @@ export default function App() {
         searching={searching}
         trips={trips}
         onSelectTrip={openTrip}
+        onOpenOperatorPortal={() => {
+          setDetail({ kind: 'operator' })
+          setExpandSignal((n) => n + 1)
+        }}
         backendReady={configured}
         networkLoading={networkLoading}
         networkError={networkError}

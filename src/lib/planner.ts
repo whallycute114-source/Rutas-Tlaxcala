@@ -29,6 +29,12 @@ export const PLANNER = {
   fallbackRideSpeed: 333,
   /** Espera si la ruta no tiene frecuencia registrada (min). */
   defaultWaitMin: 10,
+  /**
+   * Las opciones de líneas oficiales verificadas suben al principio solo si no
+   * tardan más de estos minutos extra que la más rápida (para no recomendar un
+   * viaje claramente peor).
+   */
+  verifiedToleranceMin: 10,
   /** Máximo de opciones a mostrar. */
   maxOptions: 8,
   /** Distancia a partir de la cual se considera que el destino no está sobre la ruta (m). */
@@ -66,6 +72,8 @@ export interface TripOption {
   /** Suma de pasajes; null si algún tramo no tiene tarifa registrada. */
   totalPrice: number | null
   destinationOffRoute: boolean
+  /** Todas las unidades del viaje son de líneas oficiales verificadas. */
+  verified: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -208,6 +216,7 @@ export function planTrips({ net, fares, originCandidates, destinationCandidates,
       totalMin: Math.round(total),
       totalPrice: prices.every((p) => p != null) ? prices.reduce((s, p) => s + (p as number), 0) : null,
       destinationOffRoute,
+      verified: legs.every((l) => !!l.route.operator_verified),
     }
   }
 
@@ -272,8 +281,11 @@ export function planTrips({ net, fares, originCandidates, destinationCandidates,
   const fastestDirect = Math.min(...[...bestDirect.values()].map((o) => o.totalMin), Infinity)
   for (const o of bestTransfer.values()) if (o.totalMin < fastestDirect) options.push(o)
 
+  // Orden: primero las verificadas que estén cerca de la más rápida; luego por tiempo.
+  const fastest = Math.min(...options.map((o) => o.totalMin), Infinity)
+  const boosted = (o: TripOption) => (o.verified && o.totalMin <= fastest + PLANNER.verifiedToleranceMin ? 0 : 1)
   return options
-    .sort((x, y) => x.totalMin - y.totalMin || x.legs.length - y.legs.length)
+    .sort((x, y) => boosted(x) - boosted(y) || x.totalMin - y.totalMin || x.legs.length - y.legs.length)
     .slice(0, PLANNER.maxOptions)
 }
 

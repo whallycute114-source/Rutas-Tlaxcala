@@ -34,6 +34,9 @@ jobs:
           BASE_PATH: /${{ github.event.repository.name }}/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Opcionales (Settings → Secrets and variables → Actions → Variables):
+          VITE_AD_IFRAME_URL: ${{ vars.VITE_AD_IFRAME_URL }}
+          VITE_ADS_CONTACT_URL: ${{ vars.VITE_ADS_CONTACT_URL }}
 
       - name: Fallback SPA (404 → index)
         run: cp dist/index.html dist/404.html

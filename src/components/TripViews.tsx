@@ -6,6 +6,7 @@ import { lineColor } from '../lib/routeInfo'
 import type { RouteRow } from '../lib/supabase'
 import { VehicleIllustration } from './VehicleIllustration'
 import { photoUrl } from '../lib/community'
+import { VerifiedBadge } from './business/VerifiedBadge'
 
 const money = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
@@ -59,6 +60,7 @@ export function TripOptionCard({ option, onSelect, best }: { option: TripOption;
         <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
           {option.legs.length === 1 ? 'Directo' : '1 transbordo'}
           {best && <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[10px] text-teal-800 dark:bg-teal-950 dark:text-teal-300">MÁS RÁPIDA</span>}
+          {option.verified && <VerifiedBadge small />}
         </span>
         <span className="text-right">
           <span className="block text-base font-bold text-slate-900 dark:text-white">{formatMin(option.totalMin)}</span>
