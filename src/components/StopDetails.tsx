@@ -3,6 +3,7 @@ import type { RouteRow, StopRow } from '../lib/supabase'
 import { VerifiedBadge } from './business/VerifiedBadge'
 import { RouteFeatures, dayNames, todayMexico } from './route/RouteFeatures'
 import { OccupancyBadge } from './route/OccupancySection'
+import { VerificationBadge } from './route/VerificationBadge'
 import type { OccupancyReport } from '../lib/community'
 import { STATUS_LABEL, destinationsFrom, hhmm, lineColor } from '../lib/routeInfo'
 
@@ -69,7 +70,7 @@ export function StopDetails({ stop, routes, stopsOfRoute, onClose, onRouteClick,
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{r.name}</span>
                   {r.operator_verified && <VerifiedBadge small />}
-                  <RouteFeatures route={r} compact />
+                  <RouteFeatures route={r} compact /> <VerificationBadge route={r} small />
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
                     {t?.icon} {t?.label}
                     {r.operator_name ? ` · ${r.operator_name}` : ''}

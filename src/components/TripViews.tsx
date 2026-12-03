@@ -9,6 +9,7 @@ import { VehicleIllustration } from './VehicleIllustration'
 import { photoUrl } from '../lib/community'
 import { VerifiedBadge } from './business/VerifiedBadge'
 import { RouteFeatures } from './route/RouteFeatures'
+import { VerificationBadge } from './route/VerificationBadge'
 
 const money = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
@@ -82,6 +83,7 @@ export function TripOptionCard({ option, onSelect, best }: { option: TripOption;
               <Swatches colors={l.route.livery_colors} />
               <span className="truncate">{l.route.name}</span>
               <RouteFeatures route={l.route} compact />
+              <VerificationBadge route={l.route} small />
             </span>
           ))}
         </span>
