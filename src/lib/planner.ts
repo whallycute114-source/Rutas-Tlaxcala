@@ -191,7 +191,9 @@ export interface PlanInput {
 }
 
 export function planTrips({ net, fares, originCandidates, destinationCandidates, types }: PlanInput): TripOption[] {
-  const usable = (r: RouteRow) => r.status !== 'suspended' && (!types.length || types.includes(r.transport_type))
+  // Las rutas suspendidas o "en duda" (varios reportes de error) no se recomiendan.
+  const usable = (r: RouteRow) =>
+    r.status !== 'suspended' && r.verification_status !== 'disputed' && (!types.length || types.includes(r.transport_type))
   const oDist = new Map(originCandidates.map((c) => [c.stopId, c.distance]))
   const dDist = new Map(destinationCandidates.map((c) => [c.stopId, c.distance]))
   const nearestDest = Math.min(...destinationCandidates.map((c) => c.distance), Infinity)

@@ -43,6 +43,9 @@ export interface RouteRow {
   allows_bulky_cargo?: boolean | null
   allows_pets?: boolean | null
   accessible?: boolean | null
+  /** 'unverified' = importada de la captura comunitaria; 'disputed' = varios usuarios reportaron errores. Requiere la migración 006. */
+  verification_status?: 'verified' | 'unverified' | 'disputed'
+  source_note?: string | null
 }
 
 /** Fila de la vista `stops_public`. */
@@ -97,24 +100,27 @@ export async function fetchNetwork(stateId: string): Promise<Network> {
   if (!supabase) return { routes: [], stops: [], routeStops: [], fares: [] }
 
   const sb = supabase
-  const load = (extra: boolean) =>
+  // Columnas según las migraciones ejecutadas: 2 = 005 y 006, 1 = solo 005, 0 = ninguna.
+  const EXTRA = ['', ',allows_bulky_cargo,allows_pets,accessible', ',allows_bulky_cargo,allows_pets,accessible,verification_status,source_note']
+  const load = (level: number) =>
     Promise.all([
       sb
         .from('routes_public')
-        .select(ROUTE_COLUMNS + (extra ? ',allows_bulky_cargo,allows_pets,accessible' : ''))
+        .select(ROUTE_COLUMNS + EXTRA[level])
         .eq('state_id', stateId)
         .order('operator_priority', { ascending: false })
         .order('name')
         .limit(1000),
       sb
         .from('stops_public')
-        .select('id,code,name,is_terminal,reference,lat,lng,state_id,municipality' + (extra ? ',market_days' : ''))
+        .select('id,code,name,is_terminal,reference,lat,lng,state_id,municipality' + (level > 0 ? ',market_days' : ''))
         .eq('state_id', stateId)
         .limit(5000),
     ])
-  // Si la migración 005 aún no se ejecuta, las columnas nuevas no existen: se piden las de antes.
-  let [routesRes, stopsRes] = await load(true)
-  if (routesRes.error || stopsRes.error) [routesRes, stopsRes] = await load(false)
+  // Si alguna migración aún no se ejecuta, sus columnas no existen: se piden las de antes.
+  let [routesRes, stopsRes] = await load(2)
+  if (routesRes.error || stopsRes.error) [routesRes, stopsRes] = await load(1)
+  if (routesRes.error || stopsRes.error) [routesRes, stopsRes] = await load(0)
   if (routesRes.error) throw routesRes.error
   if (stopsRes.error) throw stopsRes.error
 

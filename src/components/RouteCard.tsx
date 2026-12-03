@@ -14,6 +14,7 @@ import { OfficialNotices } from './business/OfficialNotices'
 import { AdSlot } from './business/AdSlot'
 import { MarketDayNotice, RouteFeatures, marketTodayAlong } from './route/RouteFeatures'
 import { OccupancySection } from './route/OccupancySection'
+import { VerificationBadge } from './route/VerificationBadge'
 import type { OccupancyReport } from '../lib/community'
 import { fetchNotices, type OfficialNotice } from '../lib/business'
 
@@ -134,6 +135,18 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
           Datos de ejemplo sin verificar: horarios, tarifas y colores pueden no ser reales.
         </p>
+      )}
+
+      {route.verification_status && route.verification_status !== 'verified' && (
+        <div className="flex flex-col gap-1 rounded-xl bg-amber-50 px-3 py-2 dark:bg-amber-950/40">
+          <VerificationBadge route={route} />
+          <p className="text-xs text-amber-900 dark:text-amber-200">
+            {route.verification_status === 'unverified'
+              ? 'Esta ruta viene de la captura comunitaria. Si la conoces, confírmala abajo: con 5 confirmaciones queda verificada.'
+              : 'Varios usuarios reportaron errores: no se usa en el planificador hasta que se corrija o la confirmen más personas.'}
+          </p>
+          {route.source_note && <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">{route.source_note}</p>}
+        </div>
       )}
 
       <VoteBar label="¿Esta ruta existe y pasa por aquí?" tally={votes.get('route', String(route.id))} onVote={(v) => votes.vote('route', String(route.id), v)} />

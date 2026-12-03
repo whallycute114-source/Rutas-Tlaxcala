@@ -25,7 +25,7 @@ La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia
 
 ## Base de datos (Supabase)
 
-En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql`, `003_aportes_votos_alertas.sql`, `004_empresas_y_anuncios.sql` y `005_indicadores_y_ocupacion.sql`. Crean:
+En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql`, `003_aportes_votos_alertas.sql`, `004_empresas_y_anuncios.sql`, `005_indicadores_y_ocupacion.sql` y `006_rutas_sin_verificar.sql`. Crean:
 - `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
 - Vistas `routes_public` (trazado en GeoJSON; la foto solo si `vehicle_image_approved`) y `stops_public` (lat/lng), y función `find_nearest_stops(lat, lng, radio_m)`.
 - `routes.trip_duration_minutes` para estimar la hora de llegada.
@@ -64,6 +64,19 @@ Las líneas verificadas muestran la insignia **Línea Oficial Verificada**, sube
 **Anuncios (`AdSlot`)**: un único espacio con la etiqueta “Publicidad”, al final de la tarjeta de ruta (nunca sobre el mapa ni en ventanas emergentes). Si no hay anuncio, no aparece.
 - Banners de negocios locales sin rastreo: inserta filas en `ad_banners` desde el panel (imagen y enlace HTTPS, proporción 3:1).
 - Código de terceros (opcional): define la variable de repositorio `VITE_AD_IFRAME_URL`; se carga en un iframe aislado sin acceso a la app ni a la ubicación. `VITE_ADS_CONTACT_URL` agrega un enlace “Anúnciate aquí”.
+
+## Captura de rutas reales (`datos/captura_rutas_tlaxcala.xlsx`)
+
+1. El equipo llena el Excel: hojas **Rutas**, **Paradas** (con coordenadas de Google Maps), **Recorridos** (orden de paradas), **Tarifas** y **Fuentes** (una fila por publicación, nota o visita en campo).
+2. **Regla de respaldo** (se calcula en el Excel y otra vez en el script): un dato vale con **≥ 3 fuentes independientes de los últimos 12 meses**. Independiente = distinto *Origen*: los compartidos o copias de una misma publicación cuentan como una.
+3. Generar el SQL y revisar el reporte de lo incluido/omitido:
+   ```bash
+   npm run excel-a-sql -- datos/captura_rutas_tlaxcala.xlsx
+   ```
+   Crea `supabase/seeds/captura_tlax_<fecha>.sql`; ejecútalo completo en el SQL Editor (requiere la migración 006).
+4. Las rutas importadas aparecen como **“Sin verificar”**. Con 5 “Sí” en “¿Esta ruta existe y pasa por aquí?” pasan a verificadas; con 3 reportes de error (y más errores que confirmaciones) quedan **“En duda”** y el planificador no las usa.
+
+El archivo trae precargadas 8 pistas de rutas (R-001 a R-008) con sus fuentes públicas; ninguna tiene aún el respaldo ni las paradas necesarias para importarse.
 
 ## Ayudas para el viaje (`005_indicadores_y_ocupacion.sql`)
 
