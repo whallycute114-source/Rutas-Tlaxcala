@@ -12,6 +12,9 @@ import { AlertsSection } from './community/AlertsSection'
 import { VerifiedBadge } from './business/VerifiedBadge'
 import { OfficialNotices } from './business/OfficialNotices'
 import { AdSlot } from './business/AdSlot'
+import { MarketDayNotice, RouteFeatures, marketTodayAlong } from './route/RouteFeatures'
+import { OccupancySection } from './route/OccupancySection'
+import type { OccupancyReport } from '../lib/community'
 import { fetchNotices, type OfficialNotice } from '../lib/business'
 
 interface Props {
@@ -24,6 +27,8 @@ interface Props {
   initialToId?: number
   alerts: RouteAlert[]
   onAlertsChanged?: () => void
+  occupancy: OccupancyReport[]
+  onOccupancyReported: () => void
   stopById: Map<number, StopRow>
   onRequestStopPoint: () => void
   stopPoint: LngLat | null
@@ -38,7 +43,7 @@ const statusTone: Record<RouteRow['status'], string> = {
 const select =
   'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 md:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
 
-export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, initialToId, alerts, onAlertsChanged, stopById, onRequestStopPoint, stopPoint }: Props) {
+export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, initialToId, alerts, onAlertsChanged, occupancy, onOccupancyReported, stopById, onRequestStopPoint, stopPoint }: Props) {
   const type = TRANSPORT_TYPES.find((t) => t.id === route.transport_type)
   const [photoFailed, setPhotoFailed] = useState(false)
   const [fares, setFares] = useState<FareRow[] | null>(null)
@@ -172,8 +177,13 @@ export function RouteCard({ route, stops, onClose, onStopClick, initialFromId, i
         </span>
       </div>
 
+      <RouteFeatures route={route} />
+      <MarketDayNotice towns={marketTodayAlong(stops)} />
+
       {/* Percances en tiempo real */}
       <AlertsSection routeId={route.id} alerts={alerts} onChanged={onAlertsChanged} />
+
+      <OccupancySection routeId={route.id} stops={stops} reports={occupancy} onReported={onOccupancyReported} />
 
       {/* Horarios */}
       <dl className="grid grid-cols-3 gap-2 text-center">

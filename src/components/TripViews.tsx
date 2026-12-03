@@ -8,6 +8,7 @@ import type { RouteRow } from '../lib/supabase'
 import { VehicleIllustration } from './VehicleIllustration'
 import { photoUrl } from '../lib/community'
 import { VerifiedBadge } from './business/VerifiedBadge'
+import { RouteFeatures } from './route/RouteFeatures'
 
 const money = (n: number) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
 
@@ -80,6 +81,7 @@ export function TripOptionCard({ option, onSelect, best }: { option: TripOption;
             <span key={l.route.id} className="flex items-center gap-1.5 truncate font-semibold text-slate-800 dark:text-slate-100">
               <Swatches colors={l.route.livery_colors} />
               <span className="truncate">{l.route.name}</span>
+              <RouteFeatures route={l.route} compact />
             </span>
           ))}
         </span>
@@ -147,6 +149,8 @@ export function TripDetail({
   onRouteClick,
   realWalk,
   realWalkLoading,
+  onStartAlarm,
+  alarmStopName,
 }: {
   option: TripOption
   originLabel: string
@@ -155,6 +159,8 @@ export function TripDetail({
   /** Caminata final por calles (OSRM); null mientras carga o si no aplica. */
   realWalk?: StreetRoute | null
   realWalkLoading?: boolean
+  onStartAlarm?: (target: { name: string; lat: number; lng: number }) => void
+  alarmStopName?: string | null
 }) {
   const [a, b] = option.legs
   const fw = finalWalkInfo(option, realWalk)
@@ -210,6 +216,34 @@ export function TripDetail({
         />
       </ol>
 
+      {/* Alarma de bajada */}
+      {onStartAlarm && (
+        <section className="rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">⏰ Avísame antes de bajar</h3>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Suena y vibra a 300 m de tu parada. Usa tu ubicación cifrada en memoria y no guarda tu recorrido. Mantén la app abierta.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {option.legs.map((l, i) => (
+              <button
+                key={l.alight.id + '-' + i}
+                onClick={() => onStartAlarm({ name: l.alight.name, lat: l.alight.lat, lng: l.alight.lng })}
+                className={`rounded-xl px-3 py-2 text-sm font-semibold ${
+                  alarmStopName === l.alight.name
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-teal-500 dark:text-slate-950'
+                }`}
+              >
+                {alarmStopName === l.alight.name ? '✓ ' : ''}
+                {option.legs.length > 1 ? `${i === 0 ? 'Transbordo' : 'Bajada'}: ${l.alight.name}` : `Avísame en ${l.alight.name}`}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <ShareTrip option={option} totalMin={totalMin} finalWalkMin={fw.minutes} />
+
       <div className="flex flex-wrap gap-2">
         {option.legs.map((l) => (
           <button
@@ -230,5 +264,53 @@ export function TripDetail({
           : 'El camino a pie se dibuja en línea recta: sigue las calles.'}
       </p>
     </article>
+  )
+}
+
+/** Mensaje para un familiar: sin coordenadas ni enlaces de rastreo. */
+export function tripMessage(option: TripOption, totalMin: number, finalWalkMin: number, now = new Date()): string {
+  const alightAt = new Date(now.getTime() + Math.max(0, totalMin - finalWalkMin) * 60_000)
+  const hora = alightAt.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Mexico_City' })
+  const [a, b] = option.legs
+  const last = option.legs[option.legs.length - 1]
+  return b
+    ? `Tomé la ruta ${a.route.name} en ${a.board.name}, transbordo en ${a.alight.name} a la ruta ${b.route.name} y bajo en ${last.alight.name} aprox. a las ${hora}.`
+    : `Tomé la ruta ${a.route.name} en ${a.board.name}, bajo en ${last.alight.name} aprox. a las ${hora}.`
+}
+
+function ShareTrip({ option, totalMin, finalWalkMin }: { option: TripOption; totalMin: number; finalWalkMin: number }) {
+  const [copied, setCopied] = useState(false)
+  const msg = tripMessage(option, totalMin, finalWalkMin)
+  return (
+    <section className="rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
+      <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Avisar a un familiar</h3>
+      <p className="mt-1 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">{msg}</p>
+      <div className="mt-2 flex gap-2">
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(msg)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          className="flex-1 rounded-xl bg-[#25D366] px-3 py-2 text-center text-sm font-semibold text-[#063] hover:brightness-95"
+        >
+          Compartir por WhatsApp
+        </a>
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(msg)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 2000)
+            } catch {
+              /* sin permiso de portapapeles */
+            }
+          }}
+          className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
+        >
+          {copied ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
+      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Solo texto: no incluye tu ubicación ni enlaces de rastreo.</p>
+    </section>
   )
 }

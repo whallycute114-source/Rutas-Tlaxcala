@@ -38,6 +38,19 @@ export function summarize(c: Contribution, stopName: (id: unknown) => string): s
       return `Renombrar “${stopName(p.stop_id)}” a “${p.name}”`
     case 'photo':
       return 'Foto de la unidad'
+    case 'features': {
+      const v = (x: unknown) => (x === true ? 'sí' : x === false ? 'no' : 'sin dato')
+      return (
+        'Características: ' +
+        [
+          'allows_bulky_cargo' in p && `bultos/mandado ${v(p.allows_bulky_cargo)}`,
+          'allows_pets' in p && `mascotas ${v(p.allows_pets)}`,
+          'accessible' in p && `silla de ruedas/carriola ${v(p.accessible)}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      )
+    }
     case 'new_route': {
       const t = TRANSPORT_TYPES.find((x) => x.id === p.transport_type)
       const n = Array.isArray(p.path) ? p.path.length : 0

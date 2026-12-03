@@ -25,7 +25,7 @@ La ruta base se calcula sola (`/<nombre-del-repo>/`). Con dominio propio, cambia
 
 ## Base de datos (Supabase)
 
-En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql`, `003_aportes_votos_alertas.sql` y `004_empresas_y_anuncios.sql`. Crean:
+En el SQL Editor de Supabase ejecuta, en orden y cada una completa en una consulta nueva (sin seleccionar texto): `001_esquema_transporte.sql`, `002_vistas_app.sql`, `003_aportes_votos_alertas.sql`, `004_empresas_y_anuncios.sql` y `005_indicadores_y_ocupacion.sql`. Crean:
 - `states`, `municipalities`, `transport_operators`, `routes`, `stops`, `route_stops`, `fare_segments`.
 - Vistas `routes_public` (trazado en GeoJSON; la foto solo si `vehicle_image_approved`) y `stops_public` (lat/lng), y función `find_nearest_stops(lat, lng, radio_m)`.
 - `routes.trip_duration_minutes` para estimar la hora de llegada.
@@ -64,6 +64,15 @@ Las líneas verificadas muestran la insignia **Línea Oficial Verificada**, sube
 **Anuncios (`AdSlot`)**: un único espacio con la etiqueta “Publicidad”, al final de la tarjeta de ruta (nunca sobre el mapa ni en ventanas emergentes). Si no hay anuncio, no aparece.
 - Banners de negocios locales sin rastreo: inserta filas en `ad_banners` desde el panel (imagen y enlace HTTPS, proporción 3:1).
 - Código de terceros (opcional): define la variable de repositorio `VITE_AD_IFRAME_URL`; se carga en un iframe aislado sin acceso a la app ni a la ubicación. `VITE_ADS_CONTACT_URL` agrega un enlace “Anúnciate aquí”.
+
+## Ayudas para el viaje (`005_indicadores_y_ocupacion.sql`)
+
+- **Avísame antes de bajar**: suena (y vibra donde el navegador lo permite; iPhone no) a 300 m de la parada. Cada lectura del GPS se cifra en memoria reemplazando a la anterior; solo se calcula la distancia y no se guarda el recorrido. Mantiene la pantalla encendida (Wake Lock): con la pantalla apagada o la app en segundo plano el navegador deja de dar la ubicación.
+- **Sin internet**: rutas, paradas y tarifas del estado se guardan en el teléfono (IndexedDB, solo datos públicos) y se usan si no hay conexión; el planificador funciona sin red. El mapa de fondo solo muestra zonas vistas antes; aportes, votos y alertas requieren internet.
+- **Indicadores de la unidad**: bultos/mandado, mascotas, silla de ruedas/carriola (`routes.allows_bulky_cargo`, `allows_pets`, `accessible`; sin dato = null). La comunidad los propone y se aprueban con 5 votos.
+- **Días de plaza**: `municipalities.market_days` (0 = domingo … 6 = sábado). **Sin datos iniciales**: llénalos con información verificada, p. ej. `update municipalities set market_days = '{3}' where name = 'Apizaco';`.
+- **Ocupación** (“Pasó llena / Pasó con lugar / Acaba de salir de base”): en tiempo real, vale 30 min, 1 reporte por usuario y ruta cada 3 min.
+- **Compartir por WhatsApp**: mensaje de solo texto (ruta, paradas y hora aproximada), sin ubicación ni enlaces de rastreo.
 
 ## Trazado por calles (`src/lib/streetRoutingService.ts`)
 

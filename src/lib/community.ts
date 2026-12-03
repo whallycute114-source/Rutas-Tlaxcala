@@ -8,7 +8,7 @@ import { supabase } from './supabase'
 // ---------------------------------------------------------------------------
 // Tipos
 // ---------------------------------------------------------------------------
-export type ContributionKind = 'new_route' | 'schedule' | 'fare' | 'stop_add' | 'stop_rename' | 'photo'
+export type ContributionKind = 'new_route' | 'schedule' | 'fare' | 'stop_add' | 'stop_rename' | 'photo' | 'features'
 export type ContributionStatus = 'pending' | 'approved' | 'rejected'
 
 export interface Contribution {
@@ -226,4 +226,46 @@ export async function fetchMyReputation(userId: string): Promise<{ trust_score: 
   if (!supabase) return null
   const { data } = await supabase.from('user_reputation').select('trust_score,approved_count').eq('user_id', userId).maybeSingle()
   return data ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Ocupación ("Va llena / Hay lugar / Acaba de salir de base")
+// ---------------------------------------------------------------------------
+export type OccupancyStatus = 'full' | 'space' | 'departed'
+
+export interface OccupancyReport {
+  id: number
+  route_id: number
+  stop_id: number | null
+  status: OccupancyStatus
+  created_at: string
+}
+
+export const OCCUPANCY: { id: OccupancyStatus; label: string; short: string; icon: string; tone: string }[] = [
+  { id: 'full', label: 'Pasó llena', short: 'llena', icon: '🔴', tone: 'text-rose-700 dark:text-rose-300' },
+  { id: 'space', label: 'Pasó con lugar', short: 'con lugar', icon: '🟢', tone: 'text-emerald-700 dark:text-emerald-300' },
+  { id: 'departed', label: 'Acaba de salir de base', short: 'salió de base', icon: '🚏', tone: 'text-sky-700 dark:text-sky-300' },
+]
+
+/** Los reportes valen 30 minutos. */
+export const OCCUPANCY_TTL_MIN = 30
+
+export async function fetchOccupancy(routeIds: number[]): Promise<OccupancyReport[]> {
+  if (!supabase || !routeIds.length) return []
+  const since = new Date(Date.now() - OCCUPANCY_TTL_MIN * 60_000).toISOString()
+  const { data, error } = await supabase
+    .from('route_occupancy_reports')
+    .select('id,route_id,stop_id,status,created_at')
+    .in('route_id', routeIds)
+    .gt('created_at', since)
+    .order('created_at', { ascending: false })
+    .limit(500)
+  if (error) return [] // p. ej. migración 005 sin ejecutar
+  return (data ?? []) as OccupancyReport[]
+}
+
+export async function reportOccupancy(routeId: number, status: OccupancyStatus, stopId: number | null) {
+  const sb = need()
+  const { error } = await sb.from('route_occupancy_reports').insert({ route_id: routeId, status, stop_id: stopId })
+  if (error) throw readable(error)
 }
